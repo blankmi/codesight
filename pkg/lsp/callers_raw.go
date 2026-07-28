@@ -47,11 +47,14 @@ func (e *CallersEngine) FindCallersRaw(ctx context.Context, opts CallersOptions)
 		return nil, fmt.Errorf("%w: %q", errLSPNoSymbols, symbol)
 	}
 
-	candidates, err := resolveCallersCandidates(symbols, workspaceRoot, opts.FilterPath, matcher, symbol)
+	candidates, unsupportedKinds, err := resolveCallersCandidates(symbols, workspaceRoot, opts.FilterPath, matcher, symbol)
 	if err != nil {
 		return nil, err
 	}
 	if len(candidates) == 0 {
+		if len(unsupportedKinds) > 0 {
+			return nil, formatCallersUnsupportedKindError(symbol, unsupportedKinds)
+		}
 		return nil, fmt.Errorf(`%w: %q`, errSymbolNotFound, symbol)
 	}
 	if len(candidates) > 1 {

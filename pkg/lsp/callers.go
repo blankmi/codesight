@@ -79,11 +79,14 @@ func (e *CallersEngine) Find(ctx context.Context, opts CallersOptions) (string, 
 		return "", fmt.Errorf("%w: %q", errLSPNoSymbols, symbol)
 	}
 
-	candidates, err := resolveCallersCandidates(symbols, workspaceRoot, opts.FilterPath, matcher, symbol)
+	candidates, unsupportedKinds, err := resolveCallersCandidates(symbols, workspaceRoot, opts.FilterPath, matcher, symbol)
 	if err != nil {
 		return "", err
 	}
 	if len(candidates) == 0 {
+		if len(unsupportedKinds) > 0 {
+			return "", formatCallersUnsupportedKindError(symbol, unsupportedKinds)
+		}
 		return "", fmt.Errorf(`%w: %q`, errSymbolNotFound, symbol)
 	}
 	if len(candidates) > 1 {
@@ -159,20 +162,19 @@ func resolveCallersCandidates(
 	filterPath string,
 	matcher interface{ MatchesPath(string) bool },
 	symbol string,
-) ([]resolvedSymbol, error) {
+) ([]resolvedSymbol, []string, error) {
 	candidates := make([]resolvedSymbol, 0, len(symbols))
+	unsupportedKinds := make([]string, 0)
+	seenUnsupportedKinds := map[string]struct{}{}
 
 	for _, match := range symbols {
 		if !callersSymbolMatches(match, symbol) {
 			continue
 		}
-		if !isCallHierarchySymbolKind(match.Kind) {
-			continue
-		}
 
 		path, err := documentURIToPath(match.Location.URI)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if matcher != nil && matcher.MatchesPath(path) {
 			continue
@@ -181,6 +183,15 @@ func resolveCallersCandidates(
 			if path != filterPath && !strings.HasPrefix(path, filterPath+string(filepath.Separator)) {
 				continue
 			}
+		}
+
+		if !isCallHierarchySymbolKind(match.Kind) {
+			kindLabel := symbolKindLabel(match.Kind)
+			if _, ok := seenUnsupportedKinds[kindLabel]; !ok {
+				seenUnsupportedKinds[kindLabel] = struct{}{}
+				unsupportedKinds = append(unsupportedKinds, kindLabel)
+			}
+			continue
 		}
 
 		candidates = append(candidates, resolvedSymbol{
@@ -201,7 +212,17 @@ func resolveCallersCandidates(
 		return candidates[i].kind < candidates[j].kind
 	})
 
-	return candidates, nil
+	return candidates, unsupportedKinds, nil
+}
+
+// errCallersUnsupportedKind indicates the symbol was found but its kind
+// (e.g. a class or field) does not participate in call hierarchy — only
+// functions, methods, and constructors do.
+var errCallersUnsupportedKind = errors.New("callers not supported for this symbol kind")
+
+func formatCallersUnsupportedKindError(symbol string, kinds []string) error {
+	return fmt.Errorf(`%w: %q is a %s — callers applies to functions, methods, and constructors; try "refs" instead`,
+		errCallersUnsupportedKind, symbol, strings.Join(kinds, "/"))
 }
 
 func callersSymbolMatches(match SymbolInformation, search string) bool {

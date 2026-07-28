@@ -333,6 +333,45 @@ func TestCallersBareMethodNameSkipsNonCallableMatches(t *testing.T) {
 	}
 }
 
+func TestCallersClassSymbolReturnsUnsupportedKindError(t *testing.T) {
+	root := t.TempDir()
+	targetPath := filepath.Join(root, "target.go")
+
+	client := &stubCallersClient{
+		workspaceSymbols: []SymbolInformation{
+			{
+				Name: "StartAddLocationProcessCommand",
+				Kind: SymbolKindClass,
+				Location: Location{
+					URI: callersFileURI(targetPath),
+					Range: Range{
+						Start: Position{Line: 16},
+					},
+				},
+			},
+		},
+	}
+
+	engine := NewCallersEngine(client)
+	_, err := engine.Find(context.Background(), CallersOptions{
+		WorkspaceRoot: root,
+		Symbol:        "StartAddLocationProcessCommand",
+		Depth:         1,
+	})
+	if err == nil {
+		t.Fatal("expected error, got nil")
+	}
+	if !errors.Is(err, errCallersUnsupportedKind) {
+		t.Fatalf("error = %v, want errCallersUnsupportedKind", err)
+	}
+	if errors.Is(err, errSymbolNotFound) {
+		t.Fatal("error should not be errSymbolNotFound — the symbol was found, just not call-hierarchy eligible")
+	}
+	if !strings.Contains(err.Error(), "class") {
+		t.Fatalf("error = %v, want it to mention the symbol kind %q", err, "class")
+	}
+}
+
 func TestCallersRespectsCsignore(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".csignore"), []byte("ignored.go\n"), 0o644); err != nil {
