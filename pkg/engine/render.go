@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"unicode/utf8"
+
+	"codesight/pkg/snippet"
 )
 
 // RenderMarkdown converts a SymbolIntelligence result into LLM-facing Markdown.
@@ -313,51 +314,14 @@ func renderReferences(b *strings.Builder, title string, r *SymbolIntelligence, v
 
 // maxSnippetRunes bounds the matched line shown per reference, so a single hit
 // in minified or generated code cannot flood the output.
-const maxSnippetRunes = 180
+const maxSnippetRunes = snippet.MaxRunes
 
-const snippetEllipsis = "…"
+const snippetEllipsis = snippet.Ellipsis
 
-// boundSnippet trims the line and, when it exceeds maxSnippetRunes, returns a
-// window of that width around the first literal occurrence of query, marking
-// each cut side with an ellipsis. If query does not occur in the line, the head
-// of the line is returned with a trailing ellipsis. Cuts fall on rune
-// boundaries, so the result stays valid UTF-8.
-func boundSnippet(snippet, query string) string {
-	line := strings.TrimSpace(snippet)
-	runes := []rune(line)
-	if len(runes) <= maxSnippetRunes {
-		return line
-	}
-
-	start := 0
-	if query = strings.TrimSpace(query); query != "" {
-		if byteIdx := strings.Index(line, query); byteIdx >= 0 {
-			matchStart := utf8.RuneCountInString(line[:byteIdx])
-			matchLen := utf8.RuneCountInString(query)
-			start = matchStart
-			if matchLen < maxSnippetRunes {
-				start -= (maxSnippetRunes - matchLen) / 2
-			}
-		}
-	}
-
-	// Keep the full window inside the line, whichever side the match is near.
-	if limit := len(runes) - maxSnippetRunes; start > limit {
-		start = limit
-	}
-	if start < 0 {
-		start = 0
-	}
-	end := start + maxSnippetRunes
-
-	out := string(runes[start:end])
-	if start > 0 {
-		out = snippetEllipsis + out
-	}
-	if end < len(runes) {
-		out += snippetEllipsis
-	}
-	return out
+// boundSnippet trims the line and windows it around the first literal
+// occurrence of query when it is too long; see snippet.Bound.
+func boundSnippet(line, query string) string {
+	return snippet.Bound(line, query)
 }
 
 // describeSource labels where a result set came from and what it guarantees.
