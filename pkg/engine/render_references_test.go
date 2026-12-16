@@ -3,6 +3,7 @@ package engine
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func referencesResult(source string) *SymbolIntelligence {
@@ -85,5 +86,127 @@ func TestRenderCallersOmitEmptyReason(t *testing.T) {
 	out := RenderMarkdown(r, false)
 	if !strings.Contains(out, "- `HandleLogin` (`cmd/main.go:85`)\n") {
 		t.Errorf("caller line not rendered plainly:\n%s", out)
+	}
+}
+
+func renderedSnippet(snippet, query string) string {
+	r := referencesResult("grep")
+	r.Query = query
+	r.References = []SymReference{{File: "gen/app.js", Line: 1, Snippet: snippet}}
+	r.Meta.RefsShown, r.Meta.RefsTotal = 1, 1
+	return RenderMarkdown(r, false)
+}
+
+func TestBoundSnippetShortLineUnchanged(t *testing.T) {
+	if got := boundSnippet("  \tuser := Authenticate(ctx)  ", "Authenticate"); got != "user := Authenticate(ctx)" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestBoundSnippetMatchNearEnd(t *testing.T) {
+	line := strings.Repeat("x", 5000) + "NeedleSymbol" + strings.Repeat("y", 30)
+	got := boundSnippet(line, "NeedleSymbol")
+
+	if !strings.HasPrefix(got, snippetEllipsis) || strings.HasSuffix(got, snippetEllipsis) {
+		t.Errorf("match near the end needs only a leading ellipsis: %q", got)
+	}
+	if !strings.Contains(got, "NeedleSymbol") {
+		t.Errorf("window lost the match: %q", got)
+	}
+	if n := utf8.RuneCountInString(got); n > maxSnippetRunes+1 {
+		t.Errorf("snippet has %d runes, want at most %d", n, maxSnippetRunes+1)
+	}
+}
+
+func TestBoundSnippetMatchInMiddleHasBothEllipses(t *testing.T) {
+	line := strings.Repeat("a", 3000) + "NeedleSymbol" + strings.Repeat("b", 3000)
+	got := boundSnippet(line, "NeedleSymbol")
+
+	if !strings.HasPrefix(got, snippetEllipsis) || !strings.HasSuffix(got, snippetEllipsis) {
+		t.Errorf("both sides cut, want both ellipses: %q", got)
+	}
+	if !strings.Contains(got, "NeedleSymbol") {
+		t.Errorf("window lost the match: %q", got)
+	}
+	if n := utf8.RuneCountInString(got); n != maxSnippetRunes+2 {
+		t.Errorf("snippet has %d runes, want %d", n, maxSnippetRunes+2)
+	}
+}
+
+func TestBoundSnippetMatchAtStart(t *testing.T) {
+	line := "NeedleSymbol" + strings.Repeat("z", 5000)
+	got := boundSnippet(line, "NeedleSymbol")
+
+	if strings.HasPrefix(got, snippetEllipsis) || !strings.HasSuffix(got, snippetEllipsis) {
+		t.Errorf("match at start needs only a trailing ellipsis: %q", got)
+	}
+	if !strings.HasPrefix(got, "NeedleSymbol") || utf8.RuneCountInString(got) != maxSnippetRunes+1 {
+		t.Errorf("unexpected window (%d runes): %q", utf8.RuneCountInString(got), got)
+	}
+}
+
+func TestBoundSnippetKeepsUTF8Valid(t *testing.T) {
+	// Multi-byte runes on both sides of the match, so any byte-based cut would split one.
+	line := strings.Repeat("日本語é", 400) + "Needle" + strings.Repeat("ü😀", 400)
+	got := boundSnippet(line, "Needle")
+
+	if !utf8.ValidString(got) {
+		t.Fatalf("snippet is not valid UTF-8: %q", got)
+	}
+	if !strings.Contains(got, "Needle") {
+		t.Errorf("window lost the match: %q", got)
+	}
+	if n := utf8.RuneCountInString(got); n != maxSnippetRunes+2 {
+		t.Errorf("snippet has %d runes, want %d", n, maxSnippetRunes+2)
+	}
+}
+
+func TestBoundSnippetWithoutMatchTakesHead(t *testing.T) {
+	line := "head-of-line " + strings.Repeat("q", 5000)
+	got := boundSnippet(line, "absent")
+
+	if !strings.HasPrefix(got, "head-of-line ") || !strings.HasSuffix(got, snippetEllipsis) || strings.HasPrefix(got, snippetEllipsis) {
+		t.Errorf("no match: want head with trailing ellipsis, got %q", got)
+	}
+	if n := utf8.RuneCountInString(got); n != maxSnippetRunes+1 {
+		t.Errorf("snippet has %d runes, want %d", n, maxSnippetRunes+1)
+	}
+}
+
+func TestRenderReferencesBoundsGeneratedLine(t *testing.T) {
+	out := renderedSnippet(`var Demo = "`+strings.Repeat(" ", 100000)+`"`, "Demo")
+
+	if len(out) > 2000 {
+		t.Errorf("one hit rendered %d bytes, want it bounded", len(out))
+	}
+	if !strings.Contains(out, "gen/app.js (1 ref)\n  :1  var Demo = ") {
+		t.Errorf("path/line/snippet head missing:\n%s", out)
+	}
+}
+
+func TestBoundSnippetLongMatchAtColumnOneIsFullyVisible(t *testing.T) {
+	query := strings.Repeat("m", 150)
+	got := boundSnippet(query+strings.Repeat("z", 5000), query)
+
+	if strings.HasPrefix(got, snippetEllipsis) || !strings.HasSuffix(got, snippetEllipsis) {
+		t.Errorf("match at column 1 needs only a trailing ellipsis")
+	}
+	if !strings.HasPrefix(got, query) {
+		t.Errorf("match cut short: %d leading m's of 150", len(got)-len(strings.TrimLeft(got, "m")))
+	}
+	if n := utf8.RuneCountInString(got); n != maxSnippetRunes+1 {
+		t.Errorf("snippet has %d runes, want %d", n, maxSnippetRunes+1)
+	}
+}
+
+func TestBoundSnippetMatchAtVeryEndHasNoTrailingEllipsis(t *testing.T) {
+	line := strings.Repeat("a", 5000) + "NeedleSymbol"
+	got := boundSnippet(line, "NeedleSymbol")
+
+	if !strings.HasPrefix(got, snippetEllipsis) || strings.HasSuffix(got, snippetEllipsis) {
+		t.Errorf("match at the end needs only a leading ellipsis: %q", got)
+	}
+	if !strings.HasSuffix(got, "NeedleSymbol") || utf8.RuneCountInString(got) != maxSnippetRunes+1 {
+		t.Errorf("unexpected window (%d runes): %q", utf8.RuneCountInString(got), got)
 	}
 }
