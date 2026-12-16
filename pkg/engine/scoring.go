@@ -17,7 +17,8 @@ const (
 
 // ScoreReferences scores and sorts references descending by score,
 // then truncates to maxItems. An empty defFile means the symbol has no
-// definition, so no definition-relative scoring or reasons are applied.
+// definition, so only the near-duplicate penalty applies and no reasons are
+// derived.
 func ScoreReferences(refs []SymReference, defFile string, maxItems int) []SymReference {
 	if len(refs) == 0 {
 		return refs
@@ -66,14 +67,8 @@ func ScoreCallers(callers []SymCaller, defFile string, maxItems int) []SymCaller
 func scoreRef(ref *SymReference, defFile, defDir string, fileCounts map[string]int) {
 	score := 0.0
 
-	// Direct call bonus: snippet contains function-call-like pattern.
-	if strings.Contains(ref.Snippet, "(") {
-		score += weightDirectCall
-		ref.Reason = appendReason(ref.Reason, "direct call")
-	}
-
-	// Proximity to the definition applies only when there is one; without a
-	// definition file there is nothing to be "same" or "near" to.
+	// Everything below is relative to the definition; without one there is
+	// nothing to be "same" or "near" and no usage pattern to prefer.
 	if defFile != "" {
 		// Same file or same package.
 		if ref.File == defFile {
@@ -86,12 +81,12 @@ func scoreRef(ref *SymReference, defFile, defDir string, fileCounts map[string]i
 
 		// Path proximity: shared path prefix depth.
 		score += pathProximityScore(ref.File, defFile)
-	}
 
-	// Test file bonus for diversity.
-	if isTestFile(ref.File) {
-		score += weightDiversityBonus
-		ref.Reason = appendReason(ref.Reason, "test anchor")
+		// Test file bonus for diversity.
+		if isTestFile(ref.File) {
+			score += weightDiversityBonus
+			ref.Reason = appendReason(ref.Reason, "test anchor")
+		}
 	}
 
 	// Near-duplicate penalty.

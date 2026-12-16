@@ -131,7 +131,7 @@ func TestQueryTextSkipsSemanticWhenGrepSucceeds(t *testing.T) {
 	}
 }
 
-func TestQueryTextGrepResultsAreScored(t *testing.T) {
+func TestQueryTextGrepResultsAreUnanchored(t *testing.T) {
 	eng := &Engine{
 		WorkspaceRoot: "/workspace",
 		Refs: &mockRefsProvider{
@@ -155,20 +155,15 @@ func TestQueryTextGrepResultsAreScored(t *testing.T) {
 	if result.Meta.Confidence != 0.50 {
 		t.Errorf("Confidence = %v, want 0.50", result.Meta.Confidence)
 	}
-	// All refs have "(" in snippet so ScoreReferences should assign direct-call scores and reasons.
-	for i, ref := range result.References {
-		if ref.Score == 0 {
-			t.Errorf("References[%d].Score = 0, want non-zero", i)
-		}
-		if ref.Reason == "" {
-			t.Errorf("References[%d].Reason is empty, want scoring explanation", i)
-		}
+	if len(result.References) != 3 || result.Meta.RefsTotal != 3 || result.Meta.RefsShown != 3 {
+		t.Fatalf("references = %d, total %d, shown %d; want 3/3/3",
+			len(result.References), result.Meta.RefsTotal, result.Meta.RefsShown)
 	}
-	// Verify refs are sorted descending by score.
-	for i := 1; i < len(result.References); i++ {
-		if result.References[i].Score > result.References[i-1].Score {
-			t.Errorf("References not sorted by score: [%d].Score=%v > [%d].Score=%v",
-				i, result.References[i].Score, i-1, result.References[i-1].Score)
+	// Text matches have no definition to score against, so they carry no score
+	// or reason, and a "(" in the line is not evidence of a call.
+	for i, ref := range result.References {
+		if ref.Score != 0 || ref.Reason != "" {
+			t.Errorf("References[%d] score %v reason %q, want unscored", i, ref.Score, ref.Reason)
 		}
 	}
 }

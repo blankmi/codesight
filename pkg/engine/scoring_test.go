@@ -1,6 +1,9 @@
 package engine
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestScoreReferences(t *testing.T) {
 	refs := []SymReference{
@@ -89,5 +92,25 @@ func TestNearDuplicatePenalty(t *testing.T) {
 	}
 	if !found {
 		t.Error("diverse ref not found in scored results")
+	}
+}
+
+func TestScoreReferencesDoesNotLabelParenthesisAsDirectCall(t *testing.T) {
+	refs := []SymReference{
+		{File: "pkg/auth/auth.go", Line: 10, Snippet: "func Authenticate(ctx context.Context) error {"},
+		{File: "pkg/auth/auth.go", Line: 30, Snippet: "// Authenticate (see docs)"},
+		{File: "pkg/other/use.go", Line: 4, Snippet: "Authenticate(ctx)"},
+	}
+
+	scored := ScoreReferences(refs, "pkg/auth/auth.go", 10)
+	for _, ref := range scored {
+		if strings.Contains(ref.Reason, "direct call") {
+			t.Errorf("%s:%d reason %q: a parenthesis in the line is not evidence of a call", ref.File, ref.Line, ref.Reason)
+		}
+	}
+
+	// Two refs in the same file differing only by a "(" must score alike.
+	if scored[0].Score != scored[1].Score {
+		t.Errorf("same-file refs score %v and %v; a parenthesis must not change the score", scored[0].Score, scored[1].Score)
 	}
 }

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -70,20 +71,21 @@ func renderOK(r *SymbolIntelligence, verbose bool) string {
 
 	// References.
 	if len(r.References) > 0 {
-		fmt.Fprintf(&b, "## References (%d shown of %d, ranked)\n", r.Meta.RefsShown, r.Meta.RefsTotal)
-		for _, ref := range r.References {
-			fmt.Fprintf(&b, "- `%s:%d` score `%.0f` reason `%s`\n",
-				ref.File, ref.Line, ref.Score, ref.Reason)
-		}
-		b.WriteByte('\n')
+		renderReferences(&b, "References", r, verbose)
 	}
 
 	// Callers.
 	if len(r.Callers) > 0 {
 		fmt.Fprintf(&b, "## Callers (%d shown, ranked)\n", len(r.Callers))
 		for _, caller := range r.Callers {
-			fmt.Fprintf(&b, "- `%s` (`%s:%d`) reason `%s`\n",
-				caller.Symbol, caller.File, caller.Line, caller.Reason)
+			fmt.Fprintf(&b, "- `%s` (`%s:%d`)", caller.Symbol, caller.File, caller.Line)
+			if verbose {
+				fmt.Fprintf(&b, " score `%.0f`", caller.Score)
+				if caller.Reason != "" {
+					fmt.Fprintf(&b, " reason `%s`", caller.Reason)
+				}
+			}
+			b.WriteByte('\n')
 		}
 		b.WriteByte('\n')
 	}
@@ -245,7 +247,7 @@ func renderSearchSteps(b *strings.Builder, meta *SymMeta) {
 func renderMatchesOnly(r *SymbolIntelligence, verbose bool) string {
 	var b strings.Builder
 
-	noun := matchNoun(r.Meta.RefsSource)
+	noun := matchNoun(r.Meta.RefsSource, r.Meta.RefsTotal)
 	if r.Status == "no_definition" {
 		fmt.Fprintf(&b, "# No Definition: `%s`\n", r.Query)
 		fmt.Fprintf(&b, "No definition of `%s` was found; %d %s only.\n\n", r.Query, r.Meta.RefsTotal, noun)
@@ -255,27 +257,89 @@ func renderMatchesOnly(r *SymbolIntelligence, verbose bool) string {
 	}
 
 	if len(r.References) > 0 {
-		fmt.Fprintf(&b, "## Matches (%d shown of %d)\n", r.Meta.RefsShown, r.Meta.RefsTotal)
-		for _, ref := range r.References {
-			fmt.Fprintf(&b, "- `%s:%d` `%s`\n", ref.File, ref.Line, strings.TrimSpace(ref.Snippet))
-		}
-		b.WriteByte('\n')
+		renderReferences(&b, "Matches", r, verbose)
 	}
 
 	renderMeta(&b, &r.Meta, verbose)
 	return b.String()
 }
 
+// renderReferences lists references grouped by file in the layout `cs refs`
+// prints: the file, then one line per match with its trimmed source line. The
+// heading names the step that produced them. Ranking scores and the reasons
+// derived from them are printed only in verbose mode.
+func renderReferences(b *strings.Builder, title string, r *SymbolIntelligence, verbose bool) {
+	fmt.Fprintf(b, "## %s (%d shown of %d, source: %s)\n",
+		title, r.Meta.RefsShown, r.Meta.RefsTotal, describeSource(r.Meta.RefsSource))
+
+	type group struct {
+		file string
+		refs []SymReference
+	}
+	var groups []group
+	index := make(map[string]int)
+	for _, ref := range r.References {
+		i, ok := index[ref.File]
+		if !ok {
+			i = len(groups)
+			index[ref.File] = i
+			groups = append(groups, group{file: ref.File})
+		}
+		groups[i].refs = append(groups[i].refs, ref)
+	}
+
+	for _, g := range groups {
+		sort.SliceStable(g.refs, func(i, j int) bool { return g.refs[i].Line < g.refs[j].Line })
+		label := "refs"
+		if len(g.refs) == 1 {
+			label = "ref"
+		}
+		fmt.Fprintf(b, "%s (%d %s)\n", g.file, len(g.refs), label)
+		for _, ref := range g.refs {
+			fmt.Fprintf(b, "  :%d  %s", ref.Line, strings.TrimSpace(ref.Snippet))
+			if verbose && (ref.Score != 0 || ref.Reason != "") {
+				fmt.Fprintf(b, "  [score %.2f", ref.Score)
+				if ref.Reason != "" {
+					fmt.Fprintf(b, ", reason: %s", ref.Reason)
+				}
+				b.WriteByte(']')
+			}
+			b.WriteByte('\n')
+		}
+	}
+	b.WriteByte('\n')
+}
+
+// describeSource labels where a result set came from and what it guarantees.
+func describeSource(source string) string {
+	switch source {
+	case "lsp":
+		return "lsp"
+	case "grep":
+		return "grep (text matches, not semantic)"
+	case "semantic":
+		return "semantic search"
+	default:
+		return source
+	}
+}
+
 // matchNoun describes what a result set is, by the step that produced it.
-func matchNoun(source string) string {
+func matchNoun(source string, count int) string {
+	noun := "reference"
 	switch source {
 	case "grep":
-		return "text matches"
+		noun = "text match"
 	case "semantic":
-		return "semantic matches"
-	default:
-		return "references"
+		noun = "semantic match"
 	}
+	if count != 1 {
+		if noun == "reference" {
+			return "references"
+		}
+		return noun + "es"
+	}
+	return noun
 }
 
 // renderPathOutline prints the outline exactly as `cs list` does. Warnings and

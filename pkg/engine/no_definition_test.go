@@ -53,7 +53,7 @@ func TestQuerySymbolWithoutDefinitionReportsTextMatchesOnly(t *testing.T) {
 	for _, want := range []string{
 		"# No Definition: `Authenticate`",
 		"No definition of `Authenticate` was found; 3 text matches only.",
-		"`README.md:12` `Authenticate users with a token`",
+		"README.md (1 ref)\n  :12  Authenticate users with a token",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
@@ -111,10 +111,11 @@ func TestQueryTextHitsHaveNoAnchorReasons(t *testing.T) {
 	}
 }
 
-func TestScoreReferencesWithoutDefinitionFileSkipsProximity(t *testing.T) {
+func TestScoreReferencesWithoutDefinitionFileSkipsDefinitionRelativeScoring(t *testing.T) {
 	refs := []SymReference{
 		{File: "README.md", Line: 1, Snippet: "Authenticate"},
 		{File: "docs/a.md", Line: 1, Snippet: "Authenticate"},
+		{File: "pkg/auth_test.go", Line: 1, Snippet: "Authenticate"},
 	}
 
 	scored := ScoreReferences(refs, "", 10)

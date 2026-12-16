@@ -218,7 +218,7 @@ func TestExecuteQueryCommandUnresolvedSymbolWithTextHits(t *testing.T) {
 	if opens != 0 {
 		t.Fatalf("search provider opened %d times, want 0", opens)
 	}
-	for _, want := range []string{"# No Definition: `Authenticate`", "text matches only", "README.md:3"} {
+	for _, want := range []string{"# No Definition: `Authenticate`", "text match only", "README.md (1 ref)", ":3  Authenticate users before use."} {
 		if !strings.Contains(output, want) {
 			t.Errorf("output missing %q:\n%s", want, output)
 		}
