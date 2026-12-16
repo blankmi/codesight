@@ -8,6 +8,7 @@ import (
 	"time"
 
 	pkg "codesight/pkg"
+	configpkg "codesight/pkg/config"
 	"codesight/pkg/engine"
 	"codesight/pkg/lsp"
 	"github.com/spf13/cobra"
@@ -22,6 +23,38 @@ var queryCmd = &cobra.Command{
 }
 
 var runQueryCommand = executeQueryCommand
+
+// openQuerySearch builds the opener used by the lazy semantic search provider.
+// It is a variable so tests can observe when the semantic step connects.
+var openQuerySearch = semanticSearchOpener
+
+const semanticConnectTimeout = 2 * time.Second
+
+// semanticSearchOpener returns a function that connects to the configured
+// vector store and wraps it in a search provider.
+func semanticSearchOpener(cfg *configpkg.Config) func(ctx context.Context) (engine.SearchProvider, func(), error) {
+	return func(ctx context.Context) (engine.SearchProvider, func(), error) {
+		store, err := newStore(cfg)
+		if err != nil {
+			return nil, nil, fmt.Errorf("open vector store: %w", err)
+		}
+
+		connectCtx, cancel := context.WithTimeout(ctx, semanticConnectTimeout)
+		defer cancel()
+		if err := store.Connect(connectCtx); err != nil {
+			return nil, nil, fmt.Errorf("connect to vector store: %w", err)
+		}
+
+		provider := &engine.SemanticSearchAdapter{
+			Searcher: &pkg.Searcher{
+				Store:    store,
+				Embedder: newEmbedder(cfg),
+			},
+			CollectionName: cfg.DB.CollectionName,
+		}
+		return provider, func() { _ = store.Close() }, nil
+	}
+}
 
 func runQuery(cmd *cobra.Command, args []string) error {
 	query := strings.Join(args, " ")
@@ -97,24 +130,9 @@ func executeQueryCommand(ctx context.Context, opts queryCommandOptions) (string,
 		implProvider = &engine.LSPImplAdapter{Engine: implEngine}
 	}
 
-	// Best-effort semantic search — skip if infrastructure unavailable.
-	var searchProvider engine.SearchProvider
-	cfg := currentConfig()
-	store, storeErr := newStore(cfg)
-	if storeErr == nil {
-		connectCtx, connectCancel := context.WithTimeout(ctx, 2*time.Second)
-		if connectErr := store.Connect(connectCtx); connectErr == nil {
-			searchProvider = &engine.SemanticSearchAdapter{
-				Searcher: &pkg.Searcher{
-					Store:    store,
-					Embedder: newEmbedder(cfg),
-				},
-				CollectionName: cfg.DB.CollectionName,
-			}
-			defer store.Close()
-		}
-		connectCancel()
-	}
+	// Semantic search connects only if the engine reaches that step.
+	searchProvider := &engine.LazySearchProvider{Open: openQuerySearch(currentConfig())}
+	defer searchProvider.Close()
 
 	depth := opts.Depth
 	if depth <= 0 {
