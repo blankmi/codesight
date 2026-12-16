@@ -16,9 +16,14 @@ func RenderMarkdown(result *SymbolIntelligence, verbose bool) string {
 		return renderNotFound(result, verbose)
 	case "outline_unavailable":
 		return renderOutlineUnavailable(result, verbose)
+	case "no_definition":
+		return renderMatchesOnly(result, verbose)
 	default:
 		if result.Mode == string(IntentPath) {
 			return renderPathOutline(result, verbose)
+		}
+		if result.Mode == string(IntentText) {
+			return renderMatchesOnly(result, verbose)
 		}
 		return renderOK(result, verbose)
 	}
@@ -232,6 +237,45 @@ func renderSearchSteps(b *strings.Builder, meta *SymMeta) {
 		fmt.Fprintf(b, "- semantic search: %s\n", meta.SemanticSearch)
 	}
 	b.WriteByte('\n')
+}
+
+// renderMatchesOnly renders results that have no definition behind them: a
+// text query, or a symbol query whose definition could not be resolved. The
+// header names what the matches are so they are not read as references.
+func renderMatchesOnly(r *SymbolIntelligence, verbose bool) string {
+	var b strings.Builder
+
+	noun := matchNoun(r.Meta.RefsSource)
+	if r.Status == "no_definition" {
+		fmt.Fprintf(&b, "# No Definition: `%s`\n", r.Query)
+		fmt.Fprintf(&b, "No definition of `%s` was found; %d %s only.\n\n", r.Query, r.Meta.RefsTotal, noun)
+	} else {
+		fmt.Fprintf(&b, "# Matches: `%s`\n", r.Query)
+		fmt.Fprintf(&b, "%d %s.\n\n", r.Meta.RefsTotal, noun)
+	}
+
+	if len(r.References) > 0 {
+		fmt.Fprintf(&b, "## Matches (%d shown of %d)\n", r.Meta.RefsShown, r.Meta.RefsTotal)
+		for _, ref := range r.References {
+			fmt.Fprintf(&b, "- `%s:%d` `%s`\n", ref.File, ref.Line, strings.TrimSpace(ref.Snippet))
+		}
+		b.WriteByte('\n')
+	}
+
+	renderMeta(&b, &r.Meta, verbose)
+	return b.String()
+}
+
+// matchNoun describes what a result set is, by the step that produced it.
+func matchNoun(source string) string {
+	switch source {
+	case "grep":
+		return "text matches"
+	case "semantic":
+		return "semantic matches"
+	default:
+		return "references"
+	}
 }
 
 // renderPathOutline prints the outline exactly as `cs list` does. Warnings and

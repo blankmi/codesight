@@ -4,7 +4,7 @@ package engine
 type SymbolIntelligence struct {
 	Query            string
 	Mode             string // auto|symbol|text|ast|path
-	Status           string // ok|ambiguous|not_found|not_found_exact|outline_unavailable
+	Status           string // ok|ambiguous|no_definition|not_found|not_found_exact|outline_unavailable
 	Symbol           string
 	Definition       *SymDefinition
 	OtherDefinitions []SymDefinitionRef

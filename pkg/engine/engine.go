@@ -118,9 +118,14 @@ func (e *Engine) querySymbol(ctx context.Context, result *SymbolIntelligence, fi
 		// Degrade: symbol not found, try text fallback.
 		result.Meta.SearchChain = append(result.Meta.SearchChain, "text")
 		e.queryText(ctx, result, filterPath, budget)
-		if result.Status == "" {
+		switch result.Status {
+		case "":
 			result.Status = "not_found_exact"
 			result.Meta.NextHint = "retry with --path, or provide a fuller query"
+		case "ok":
+			// Matches exist but no definition does.
+			result.Status = "no_definition"
+			result.Meta.NextHint = "no definition found; verify these matches before relying on them"
 		}
 		return
 	}
@@ -319,9 +324,8 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 			result.Meta.TextSearch = fmt.Sprintf("%d matches", len(refs))
 			result.Meta.SemanticSearch = "not attempted: text search found matches"
 			result.Meta.RefsTotal = len(refs)
-			// Score text refs using the first match as anchor for proximity.
-			anchor := refs[0].File
-			result.References = ScoreReferences(refs, anchor, maxItems)
+			// Text matches have no definition to anchor proximity scoring on.
+			result.References = ScoreReferences(refs, "", maxItems)
 			result.Meta.RefsShown = len(result.References)
 			result.Meta.RefsSource = source
 

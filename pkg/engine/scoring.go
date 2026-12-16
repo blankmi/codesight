@@ -16,7 +16,8 @@ const (
 )
 
 // ScoreReferences scores and sorts references descending by score,
-// then truncates to maxItems.
+// then truncates to maxItems. An empty defFile means the symbol has no
+// definition, so no definition-relative scoring or reasons are applied.
 func ScoreReferences(refs []SymReference, defFile string, maxItems int) []SymReference {
 	if len(refs) == 0 {
 		return refs
@@ -71,17 +72,21 @@ func scoreRef(ref *SymReference, defFile, defDir string, fileCounts map[string]i
 		ref.Reason = appendReason(ref.Reason, "direct call")
 	}
 
-	// Same file or same package.
-	if ref.File == defFile {
-		score += weightSameFileOrPkg
-		ref.Reason = appendReason(ref.Reason, "same file")
-	} else if filepath.Dir(ref.File) == defDir {
-		score += weightSameFileOrPkg
-		ref.Reason = appendReason(ref.Reason, "same package")
-	}
+	// Proximity to the definition applies only when there is one; without a
+	// definition file there is nothing to be "same" or "near" to.
+	if defFile != "" {
+		// Same file or same package.
+		if ref.File == defFile {
+			score += weightSameFileOrPkg
+			ref.Reason = appendReason(ref.Reason, "same file")
+		} else if filepath.Dir(ref.File) == defDir {
+			score += weightSameFileOrPkg
+			ref.Reason = appendReason(ref.Reason, "same package")
+		}
 
-	// Path proximity: shared path prefix depth.
-	score += pathProximityScore(ref.File, defFile)
+		// Path proximity: shared path prefix depth.
+		score += pathProximityScore(ref.File, defFile)
+	}
 
 	// Test file bonus for diversity.
 	if isTestFile(ref.File) {

@@ -202,3 +202,28 @@ func TestExecuteQueryCommandPathQueryMatchesListOutput(t *testing.T) {
 		t.Fatalf("query output = %q, want cs list output %q", output, want.Output)
 	}
 }
+
+func TestExecuteQueryCommandUnresolvedSymbolWithTextHits(t *testing.T) {
+	setupQueryWorkspace(t)
+	if err := os.WriteFile("README.md", []byte("# Notes\n\nAuthenticate users before use.\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	opens := 0
+	stubQuerySearchOpener(t, &opens, errors.New("must not be called"))
+
+	output, err := executeQueryCommand(context.Background(), queryCommandOptions{Query: "Authenticate", Depth: 1})
+	if err != nil {
+		t.Fatalf("executeQueryCommand: %v", err)
+	}
+	if opens != 0 {
+		t.Fatalf("search provider opened %d times, want 0", opens)
+	}
+	for _, want := range []string{"# No Definition: `Authenticate`", "text matches only", "README.md:3"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output missing %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "same file") {
+		t.Errorf("output derives an anchor reason without a definition:\n%s", output)
+	}
+}
