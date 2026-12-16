@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
@@ -70,13 +71,28 @@ func runQuery(cmd *cobra.Command, args []string) error {
 		Budget: budgetFlag,
 		Mode:   modeFlag,
 	})
-	if err != nil {
+	miss := errors.Is(err, errQueryMiss)
+	if err != nil && !miss {
 		return err
 	}
 
-	_, err = fmt.Fprint(cmd.OutOrStdout(), output)
-	return err
+	if _, writeErr := fmt.Fprint(cmd.OutOrStdout(), output); writeErr != nil {
+		return writeErr
+	}
+	if miss {
+		// The report is already on stdout; exit non-zero without a second
+		// error line or the usage text.
+		cmd.SilenceErrors = true
+		cmd.SilenceUsage = true
+		return err
+	}
+	return nil
 }
+
+// errQueryMiss is returned alongside the rendered report when a query finds
+// nothing it can present. It maps to exit status 1, like `cs refs` for an
+// unknown symbol, while the report itself is still printed.
+var errQueryMiss = errors.New("no result for query")
 
 type queryCommandOptions struct {
 	Query  string
@@ -160,5 +176,9 @@ func executeQueryCommand(ctx context.Context, opts queryCommandOptions) (string,
 		return "", err
 	}
 
-	return engine.RenderMarkdown(result, flagVerbose), nil
+	output := engine.RenderMarkdown(result, flagVerbose)
+	if result.Missed() {
+		return output, errQueryMiss
+	}
+	return output, nil
 }

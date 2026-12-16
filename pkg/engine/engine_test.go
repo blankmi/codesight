@@ -216,14 +216,11 @@ func TestQueryTextSemanticSearchErrorIsGraceful(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	found := false
-	for _, e := range result.Meta.Errors {
-		if strings.Contains(e, "semantic search") {
-			found = true
-		}
+	if !strings.HasPrefix(result.Meta.SemanticSearch, "unavailable:") || !strings.Contains(result.Meta.SemanticSearch, "no index found") {
+		t.Errorf("SemanticSearch = %q, want unavailable with the cause", result.Meta.SemanticSearch)
 	}
-	if !found {
-		t.Errorf("expected semantic search error in Meta.Errors, got %v", result.Meta.Errors)
+	if result.Status != "not_found" || !result.Missed() {
+		t.Errorf("Status = %q, want not_found", result.Status)
 	}
 }
 

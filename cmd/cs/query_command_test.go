@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -93,15 +94,88 @@ func TestExecuteQueryCommandConnectsSearchOnTextMiss(t *testing.T) {
 	opens := 0
 	stubQuerySearchOpener(t, &opens, errors.New("backend down"))
 
-	if _, err := executeQueryCommand(context.Background(), queryCommandOptions{
+	output, err := executeQueryCommand(context.Background(), queryCommandOptions{
 		Query: "nothing like this exists",
 		Depth: 1,
 		Mode:  "text",
-	}); err != nil {
-		t.Fatalf("executeQueryCommand: %v", err)
+	})
+	if !errors.Is(err, errQueryMiss) {
+		t.Fatalf("error = %v, want errQueryMiss", err)
 	}
 	if opens != 1 {
 		t.Fatalf("search provider opened %d times, want 1", opens)
+	}
+	for _, want := range []string{"# No Matches", "text search: no matches", "semantic search: unavailable: backend down"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output missing %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, "# Symbol") {
+		t.Errorf("miss must not render a symbol result:\n%s", output)
+	}
+}
+
+func stubRunQueryCommand(t *testing.T, output string, err error) {
+	t.Helper()
+	previous := runQueryCommand
+	runQueryCommand = func(context.Context, queryCommandOptions) (string, error) { return output, err }
+	t.Cleanup(func() {
+		runQueryCommand = previous
+		queryCmd.SilenceErrors = false
+		queryCmd.SilenceUsage = false
+	})
+}
+
+func TestRunQueryMissPrintsReportAndExitsNonZeroQuietly(t *testing.T) {
+	stubRunQueryCommand(t, "# No Matches: `x`\n", errQueryMiss)
+
+	var stdout bytes.Buffer
+	queryCmd.SetOut(&stdout)
+	t.Cleanup(func() { queryCmd.SetOut(nil) })
+
+	err := runQuery(queryCmd, []string{"x"})
+	if !errors.Is(err, errQueryMiss) {
+		t.Fatalf("error = %v, want errQueryMiss", err)
+	}
+	if stdout.String() != "# No Matches: `x`\n" {
+		t.Errorf("stdout = %q, want the miss report", stdout.String())
+	}
+	if !queryCmd.SilenceErrors || !queryCmd.SilenceUsage {
+		t.Errorf("miss must silence the error line and usage text")
+	}
+}
+
+func TestRunQueryHitExitsZero(t *testing.T) {
+	stubRunQueryCommand(t, "# Symbol: `x`\n", nil)
+
+	var stdout bytes.Buffer
+	queryCmd.SetOut(&stdout)
+	t.Cleanup(func() { queryCmd.SetOut(nil) })
+
+	if err := runQuery(queryCmd, []string{"x"}); err != nil {
+		t.Fatalf("runQuery: %v", err)
+	}
+	if stdout.String() != "# Symbol: `x`\n" {
+		t.Errorf("stdout = %q", stdout.String())
+	}
+	if queryCmd.SilenceErrors || queryCmd.SilenceUsage {
+		t.Errorf("a hit must not silence errors")
+	}
+}
+
+func TestRunQueryOtherErrorsAreReturnedUnchanged(t *testing.T) {
+	boom := errors.New("boom")
+	stubRunQueryCommand(t, "", boom)
+
+	var stdout bytes.Buffer
+	queryCmd.SetOut(&stdout)
+	t.Cleanup(func() { queryCmd.SetOut(nil) })
+
+	if err := runQuery(queryCmd, []string{"x"}); !errors.Is(err, boom) {
+		t.Fatalf("error = %v, want boom", err)
+	}
+	if stdout.Len() != 0 || queryCmd.SilenceErrors {
+		t.Errorf("a real error must print nothing to stdout and stay visible")
 	}
 }
 

@@ -108,8 +108,24 @@ type SymMeta struct {
 	Confidence  float64
 	Budget      SymBudget
 	RefsSource  string // lsp | grep | semantic
-	RefsShown   int
-	RefsTotal   int
-	Errors      []string
-	NextHint    string
+	// TextSearch and SemanticSearch describe the outcome of each search step
+	// for queries that reach the text fallback; empty when the step does not
+	// apply to the query.
+	TextSearch     string
+	SemanticSearch string
+	RefsShown      int
+	RefsTotal      int
+	Errors         []string
+	NextHint       string
+}
+
+// Missed reports whether the query found nothing it can present: no symbol,
+// no matches, no such path, or no outline. Callers use it to choose a non-zero
+// exit status.
+func (r *SymbolIntelligence) Missed() bool {
+	switch r.Status {
+	case "not_found", "not_found_exact", "outline_unavailable":
+		return true
+	}
+	return false
 }

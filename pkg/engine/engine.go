@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -86,6 +87,10 @@ func (e *Engine) Query(ctx context.Context, opts QueryOptions) (*SymbolIntellige
 		e.queryPath(result)
 	case IntentText:
 		e.queryText(ctx, result, filterPath, budget)
+		if result.Status == "" {
+			result.Status = "not_found"
+			result.Meta.NextHint = "no matches; text search is a literal substring match, so try an identifier or a shorter phrase"
+		}
 	case IntentAST:
 		result.Status = "not_found"
 		result.Meta.NextHint = "AST search is not yet implemented; try --mode symbol or --mode text"
@@ -300,13 +305,19 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 	}
 
 	// Step 1: grep-based text search via refs provider.
+	result.Meta.TextSearch = "not attempted: no text search provider configured"
 	if e.Refs != nil {
 		refs, source, err := e.Refs.FindRefs(ctx, e.WorkspaceRoot, filterPath, result.Query, "")
 		if err != nil {
 			result.Meta.Errors = append(result.Meta.Errors, "text search: "+err.Error())
-		} else if len(refs) > 0 {
+			result.Meta.TextSearch = "unavailable: " + err.Error()
+		} else if len(refs) == 0 {
+			result.Meta.TextSearch = "no matches"
+		} else {
 			result.Status = "ok"
 			result.Meta.Confidence = 0.50
+			result.Meta.TextSearch = fmt.Sprintf("%d matches", len(refs))
+			result.Meta.SemanticSearch = "not attempted: text search found matches"
 			result.Meta.RefsTotal = len(refs)
 			// Score text refs using the first match as anchor for proximity.
 			anchor := refs[0].File
@@ -328,6 +339,7 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 
 	// Step 2: semantic search when grep found nothing.
 	if e.Search == nil {
+		result.Meta.SemanticSearch = "not attempted: no semantic search provider configured"
 		return
 	}
 	result.Meta.SearchChain = append(result.Meta.SearchChain, "semantic")
@@ -339,24 +351,28 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 
 	refs, err := e.Search.Search(ctx, e.WorkspaceRoot, result.Query, limit)
 	if err != nil {
-		result.Meta.Errors = append(result.Meta.Errors, "semantic search: "+err.Error())
+		result.Meta.SemanticSearch = "unavailable: " + err.Error()
 		return
 	}
-	if len(refs) > 0 {
-		result.Status = "ok"
-		result.Meta.Confidence = 0.40
-		result.Meta.RefsTotal = len(refs)
-		result.References = refs
-		result.Meta.RefsShown = len(refs)
-		result.Meta.RefsSource = "semantic"
+	if len(refs) == 0 {
+		result.Meta.SemanticSearch = "no results"
+		return
+	}
 
-		for _, ref := range refs {
-			result.Ambiguous = append(result.Ambiguous, SymCandidate{
-				Name:   result.Query,
-				Type:   "semantic match",
-				File:   ref.File,
-				Reason: "semantic search",
-			})
-		}
+	result.Status = "ok"
+	result.Meta.Confidence = 0.40
+	result.Meta.SemanticSearch = fmt.Sprintf("%d results", len(refs))
+	result.Meta.RefsTotal = len(refs)
+	result.References = refs
+	result.Meta.RefsShown = len(refs)
+	result.Meta.RefsSource = "semantic"
+
+	for _, ref := range refs {
+		result.Ambiguous = append(result.Ambiguous, SymCandidate{
+			Name:   result.Query,
+			Type:   "semantic match",
+			File:   ref.File,
+			Reason: "semantic search",
+		})
 	}
 }

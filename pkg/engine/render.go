@@ -179,8 +179,19 @@ func renderOutline(b *strings.Builder, def *SymDefinition, lang string) {
 func renderNotFound(r *SymbolIntelligence, verbose bool) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "# No Exact Symbol: `%s`\n", r.Query)
-	fmt.Fprintf(&b, "No exact symbol named `%s` was found.\n\n", r.Query)
+	switch r.Mode {
+	case string(IntentText):
+		fmt.Fprintf(&b, "# No Matches: `%s`\n", r.Query)
+		fmt.Fprintf(&b, "No matches for `%s` were found.\n\n", r.Query)
+	case string(IntentPath):
+		fmt.Fprintf(&b, "# Path Not Found: `%s`\n", r.Query)
+		fmt.Fprintf(&b, "No file or directory named `%s` exists.\n\n", r.Query)
+	case string(IntentAST):
+		fmt.Fprintf(&b, "# No Result: `%s`\n\n", r.Query)
+	default:
+		fmt.Fprintf(&b, "# No Exact Symbol: `%s`\n", r.Query)
+		fmt.Fprintf(&b, "No exact symbol named `%s` was found.\n\n", r.Query)
+	}
 
 	if len(r.Ambiguous) > 0 {
 		b.WriteString("## Closest candidates\n")
@@ -199,9 +210,28 @@ func renderNotFound(r *SymbolIntelligence, verbose bool) string {
 		b.WriteByte('\n')
 	}
 
+	renderSearchSteps(&b, &r.Meta)
 	renderMeta(&b, &r.Meta, verbose)
 
 	return b.String()
+}
+
+// renderSearchSteps states what each search step did, so a miss is not
+// mistaken for an exhaustive search: a step may have found nothing, been
+// unavailable, or never run.
+func renderSearchSteps(b *strings.Builder, meta *SymMeta) {
+	if meta.TextSearch == "" && meta.SemanticSearch == "" {
+		return
+	}
+
+	b.WriteString("## Search\n")
+	if meta.TextSearch != "" {
+		fmt.Fprintf(b, "- text search: %s\n", meta.TextSearch)
+	}
+	if meta.SemanticSearch != "" {
+		fmt.Fprintf(b, "- semantic search: %s\n", meta.SemanticSearch)
+	}
+	b.WriteByte('\n')
 }
 
 // renderPathOutline prints the outline exactly as `cs list` does. Warnings and
