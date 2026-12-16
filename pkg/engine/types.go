@@ -4,7 +4,7 @@ package engine
 type SymbolIntelligence struct {
 	Query            string
 	Mode             string // auto|symbol|text|ast|path
-	Status           string // ok|ambiguous|not_found|not_found_exact|file_too_large
+	Status           string // ok|ambiguous|not_found|not_found_exact|outline_unavailable
 	Symbol           string
 	Definition       *SymDefinition
 	OtherDefinitions []SymDefinitionRef
@@ -12,6 +12,7 @@ type SymbolIntelligence struct {
 	References       []SymReference
 	Callers          []SymCaller
 	Implementations  []SymImpl
+	PathOutline      string // symbol outline for path queries, as printed by `cs list`
 	Meta             SymMeta
 }
 

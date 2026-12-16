@@ -11,6 +11,7 @@ import (
 	"codesight/pkg"
 	configpkg "codesight/pkg/config"
 	"codesight/pkg/engine"
+	extractpkg "codesight/pkg/extract"
 	"codesight/pkg/vectorstore"
 )
 
@@ -101,5 +102,29 @@ func TestExecuteQueryCommandConnectsSearchOnTextMiss(t *testing.T) {
 	}
 	if opens != 1 {
 		t.Fatalf("search provider opened %d times, want 1", opens)
+	}
+}
+
+func TestExecuteQueryCommandPathQueryMatchesListOutput(t *testing.T) {
+	setupQueryWorkspace(t)
+	if err := os.WriteFile("sample.go", []byte("package sample\n\nfunc Alpha() {}\n\ntype Beta struct{}\n"), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	output, err := executeQueryCommand(context.Background(), queryCommandOptions{Query: "sample.go", Depth: 1})
+	if err != nil {
+		t.Fatalf("executeQueryCommand: %v", err)
+	}
+
+	resolved, err := resolveProjectPath("sample.go")
+	if err != nil {
+		t.Fatalf("resolveProjectPath: %v", err)
+	}
+	want, err := extractpkg.ListSymbols(resolved, "", "raw", "")
+	if err != nil {
+		t.Fatalf("ListSymbols: %v", err)
+	}
+	if output != want.Output {
+		t.Fatalf("query output = %q, want cs list output %q", output, want.Output)
 	}
 }

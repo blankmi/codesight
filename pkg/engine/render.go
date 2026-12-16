@@ -12,11 +12,14 @@ func RenderMarkdown(result *SymbolIntelligence, verbose bool) string {
 	}
 
 	switch result.Status {
-	case "file_too_large":
-		return renderFileTooLarge(result)
 	case "not_found_exact", "not_found":
 		return renderNotFound(result, verbose)
+	case "outline_unavailable":
+		return renderOutlineUnavailable(result, verbose)
 	default:
+		if result.Mode == string(IntentPath) {
+			return renderPathOutline(result, verbose)
+		}
 		return renderOK(result, verbose)
 	}
 }
@@ -201,15 +204,33 @@ func renderNotFound(r *SymbolIntelligence, verbose bool) string {
 	return b.String()
 }
 
-func renderFileTooLarge(r *SymbolIntelligence) string {
+// renderPathOutline prints the outline exactly as `cs list` does. Warnings and
+// hints, when present, follow after a blank line.
+func renderPathOutline(r *SymbolIntelligence, verbose bool) string {
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "# Error: File Too Large (`%s`)\n", r.Query)
-	fmt.Fprintf(&b, "Reading this file will overflow your context window.\n\n")
-	fmt.Fprintf(&b, "▶ To search for a specific error, you may now use grep:\n")
-	fmt.Fprintf(&b, "`grep -n \"PATTERN\" %s`\n", r.Query)
-	fmt.Fprintf(&b, "▶ To read the end of the file, you may use tail:\n")
-	fmt.Fprintf(&b, "`tail -n 100 %s`\n", r.Query)
+	if r.PathOutline == "" {
+		fmt.Fprintf(&b, "No symbols found in `%s`.", r.Query)
+	} else {
+		b.WriteString(r.PathOutline)
+	}
+
+	if len(r.Meta.Errors) > 0 || r.Meta.NextHint != "" || verbose {
+		if !strings.HasSuffix(b.String(), "\n") {
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
+		renderMeta(&b, &r.Meta, verbose)
+	}
+	return b.String()
+}
+
+func renderOutlineUnavailable(r *SymbolIntelligence, verbose bool) string {
+	var b strings.Builder
+
+	fmt.Fprintf(&b, "# No Outline: `%s`\n", r.Query)
+	fmt.Fprintf(&b, "No symbol outline could be produced for `%s`.\n\n", r.Query)
+	renderMeta(&b, &r.Meta, verbose)
 
 	return b.String()
 }

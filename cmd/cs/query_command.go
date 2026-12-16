@@ -145,6 +145,7 @@ func executeQueryCommand(ctx context.Context, opts queryCommandOptions) (string,
 		Callers:       callersProvider,
 		Implements:    implProvider,
 		Extractor:     &engine.TreeSitterExtractAdapter{},
+		Lister:        &engine.TreeSitterListAdapter{},
 		Search:        searchProvider,
 	}
 

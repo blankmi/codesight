@@ -27,6 +27,12 @@ type ExtractProvider interface {
 	Extract(workspaceRoot, symbol string) ([]*SymDefinition, error)
 }
 
+// ListProvider produces the symbol outline of a file, or the per-file symbol
+// summary of a directory, as `cs list` does.
+type ListProvider interface {
+	List(path string, directory bool) (output string, warnings []string, err error)
+}
+
 // SearchProvider performs semantic search over indexed code.
 type SearchProvider interface {
 	Search(ctx context.Context, workspaceRoot, query string, limit int) ([]SymReference, error)
@@ -39,6 +45,7 @@ type Engine struct {
 	Callers       CallersProvider
 	Implements    ImplProvider
 	Extractor     ExtractProvider
+	Lister        ListProvider
 	Search        SearchProvider
 }
 
@@ -265,27 +272,25 @@ func (e *Engine) queryPath(result *SymbolIntelligence) {
 		return
 	}
 
-	if info.IsDir() {
-		result.Status = "ok"
-		result.Meta.NextHint = "directory listing; use cs query with a symbol name for deeper inspection"
+	if e.Lister == nil {
+		result.Status = "outline_unavailable"
+		result.Meta.NextHint = "no outline provider configured; read the file directly"
 		return
 	}
 
-	// Check file size to guard against context flooding.
-	if info.Size() > 500*1024 { // 500KB
-		result.Status = "file_too_large"
-		result.Meta.NextHint = "file is too large; use grep or tail to inspect specific sections"
-		return
-	}
-
-	lineCount := countFileLines(query)
-	if lineCount > 500 {
-		result.Status = "file_too_large"
-		result.Meta.NextHint = "file is " + strings.TrimSpace(string(rune(lineCount))) + " lines; use grep or tail"
+	output, warnings, err := e.Lister.List(query, info.IsDir())
+	if err != nil {
+		result.Status = "outline_unavailable"
+		result.Meta.Errors = append(result.Meta.Errors, "outline: "+err.Error())
+		result.Meta.NextHint = "no symbol outline for this path; read the file directly"
 		return
 	}
 
 	result.Status = "ok"
+	result.PathOutline = output
+	for _, warning := range warnings {
+		result.Meta.Errors = append(result.Meta.Errors, "outline: "+warning)
+	}
 }
 
 func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filterPath string, budget SymBudget) {
@@ -354,12 +359,4 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 			})
 		}
 	}
-}
-
-func countFileLines(path string) int {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0
-	}
-	return strings.Count(string(data), "\n") + 1
 }
