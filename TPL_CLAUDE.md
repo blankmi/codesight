@@ -25,9 +25,9 @@ cs check path/to/file.go       # syntax check
 
 ## Rules
 
-- Know what each part of a result guarantees. Definitions and `cs list` outlines come from tree-sitter and are exact. References with `source: grep` are text matches, not semantic references. References with `source: lsp` are semantic when the language server is available.
-- Verify with `rg` or a file read before relying on a text match, or when `cs` reports a miss (`No Matches`, `No Definition`, exit status 1) or an unavailable step.
-- Do not re-read what `cs` already showed you as exact; never run the same command twice.
+- Know what each part of a result guarantees. Definitions and `cs list` outlines are tree-sitter syntactic matches: an outline lists top-level or selected declarations, not every nested one, and when several definitions share a name `cs` cannot tell which one you mean. References with `source: grep` are text matches, not semantic references. References with `source: lsp` are semantic when the language server is available.
+- Exit status 1 means nothing was found, or the path has no outline. Exit 0 with `No Definition` means text matches only. Verify with `rg` or a file read before relying on text matches, an ambiguous result, or an unavailable step.
+- Do not re-read a definition `cs` already printed; never run the same command twice.
 - Stop after 2–3 `cs` calls; if you still need more, read the file.
 - Follow `next_hint` in cs Meta for follow-up context.
-- Fall back to `rg` / file reads when `cs` returns `not_found`, `ambiguous`, a miss, or for non-code files.
+- Fall back to `rg` / file reads when `cs` returns `not_found`, `ambiguous`, exits 1, or for non-code files.

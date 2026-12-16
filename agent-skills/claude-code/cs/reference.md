@@ -36,7 +36,7 @@ cs Authenticate --path ./pkg/auth
 - `--mode auto|symbol|text|ast|path` — override query classification (default auto)
 - `-v, --verbose` — also print ranking scores and reasons
 
-Path queries return the same outline as `cs list`. Each reference list names its source: `lsp` results are semantic, `grep` results are text matches. A query that finds nothing prints a miss report (with the outcome of the text and semantic steps) and exits with status 1.
+Path queries return the same outline as `cs list`. Each reference list names its source: `lsp` results are semantic, `grep` results are text matches. A query that finds nothing, or a path with no outline, prints a miss report (with the outcome of the text and semantic steps) and exits with status 1. `No Definition` means text matches only; it exits 0 and the matches need verifying.
 
 ### `cs search <query>`
 

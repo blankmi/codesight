@@ -42,9 +42,9 @@ For full command reference, read [reference.md](reference.md).
 cs output is budgeted. After each call:
 
 1. READ the result, and note what each part guarantees:
-   - Definitions and `cs list` outlines are tree-sitter output and exact.
+   - Definitions and `cs list` outlines are tree-sitter syntactic matches. An outline lists top-level or selected declarations, not every nested one, and with several same-named definitions `cs` cannot tell which one you mean: verify when the result is ambiguous.
    - References with `source: grep` are text matches, not semantic references; `source: lsp` references are semantic when the language server is available.
-   - `No Matches`, `No Definition`, an `unavailable` search step, or exit status 1 means a miss: verify with `rg` or a file read before concluding something does not exist.
+   - Exit status 1 (`No Matches`, `Path Not Found`, `No Exact Symbol`, no outline) means nothing was found; an `unavailable` search step means it was not fully searched. Verify with `rg` or a file read before concluding something does not exist. `No Definition` exits 0 and means text matches only: verify them.
 2. ANSWER the question if the result is sufficient. Do NOT make another cs call.
 3. Only make a follow-up call if the result says `not_found` or `ambiguous`, or you need a DIFFERENT symbol.
 
@@ -66,6 +66,6 @@ Do NOT:
 
 Use `rg` or file reads ONLY when:
 - cs returns `not_found` or `ambiguous`
-- cs labels the result as text matches only, or reports a miss or an unavailable step
+- cs exits 1, labels the result as text matches only (`No Definition`), or reports an unavailable step
 - cs output explicitly says to use shell tools
 - You need non-code files (configs, logs, docs)
