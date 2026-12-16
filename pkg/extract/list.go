@@ -315,6 +315,20 @@ func collectSupportedFilesForList(root string, matcher *csignore.Matcher, langua
 	return files, nil
 }
 
+// SymbolsInSource lists the symbols of one in-memory source file, in document
+// order. The language is taken from the extension of path; an unsupported
+// extension is an error. Use SupportsSymbols to check first.
+func SymbolsInSource(path string, source []byte) ([]ListSymbol, error) {
+	return listSymbolsFromSource(path, source, "", "")
+}
+
+// SupportsSymbols reports whether symbols can be listed for path, judged by
+// its extension.
+func SupportsSymbols(path string) bool {
+	_, ok := languageFromExtension(filepath.Ext(path))
+	return ok
+}
+
 func listSymbolsFromFile(path string, languageFilter string, symbolType string) ([]ListSymbol, error) {
 	source, err := os.ReadFile(path)
 	if err != nil {

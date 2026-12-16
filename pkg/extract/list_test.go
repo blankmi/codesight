@@ -363,3 +363,32 @@ func TestListSymbolsRejectsUnsupportedType(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestSymbolsInSourceReturnsSymbolsWithLinesForSupportedLanguage(t *testing.T) {
+	source := []byte("package sample\n\ntype Server struct{}\n\nfunc (s *Server) Handle() {\n\t_ = 1\n}\n")
+
+	symbols, err := SymbolsInSource("pkg/sample.go", source)
+	if err != nil {
+		t.Fatalf("SymbolsInSource returned error: %v", err)
+	}
+
+	got := map[string][3]any{}
+	for _, symbol := range symbols {
+		got[symbol.Name] = [3]any{symbol.SymbolType, symbol.StartLine, symbol.EndLine}
+	}
+	if got["Server"] != [3]any{"struct", 3, 3} {
+		t.Errorf("Server = %v", got["Server"])
+	}
+	if got["Handle"] != [3]any{"method", 5, 7} {
+		t.Errorf("Handle = %v", got["Handle"])
+	}
+}
+
+func TestSymbolsInSourceRejectsUnsupportedExtension(t *testing.T) {
+	if _, err := SymbolsInSource("notes.txt", []byte("hello")); err == nil {
+		t.Fatal("expected an error for an unsupported extension")
+	}
+	if SupportsSymbols("notes.txt") || !SupportsSymbols("Main.JAVA") {
+		t.Fatal("SupportsSymbols should follow the extension table, case-insensitively")
+	}
+}
