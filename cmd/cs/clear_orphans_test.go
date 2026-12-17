@@ -130,8 +130,10 @@ func TestClearOrphansDryRunListsAndDeletesNothing(t *testing.T) {
 		t.Fatalf("clear --orphans --dry-run: %v", err)
 	}
 	for _, want := range []string{
-		"Would remove index for " + orphan, "index directory: " + info.Dir, "size: " + formatBytes(info.SizeBytes),
-		"Would remove 1 orphaned index, " + formatBytes(info.SizeBytes), "dry run",
+		"Would remove index for " + orphan + " (if not busy or unreadable at removal)",
+		"index directory: " + info.Dir, "size: " + formatBytes(info.SizeBytes),
+		"Candidates for removal: 1 orphaned index, " + formatBytes(info.SizeBytes),
+		"dry run: nothing was deleted; lock and database checks happen at removal",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)

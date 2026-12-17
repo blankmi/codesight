@@ -39,13 +39,15 @@ func runClearOrphans(cmd *cobra.Command, args []string) error {
 
 func printOrphanReport(out io.Writer, report keyword.OrphanReport, dryRun bool) error {
 	var b strings.Builder
-	verb, summaryVerb := "Removed", "Removed"
+	// The preview never opens a database, so it cannot know that an index is
+	// busy or unreadable; the removal skips those.
+	verb, qualifier, summaryVerb := "Removed", "", "Removed"
 	if dryRun {
-		verb, summaryVerb = "Would remove", "Would remove"
+		verb, qualifier, summaryVerb = "Would remove", " (if not busy or unreadable at removal)", "Candidates for removal:"
 	}
 
 	for _, o := range report.Orphans {
-		fmt.Fprintf(&b, "%s index for %s\n", verb, o.Root)
+		fmt.Fprintf(&b, "%s index for %s%s\n", verb, o.Root, qualifier)
 		fmt.Fprintf(&b, "  index directory: %s\n", o.Dir)
 		fmt.Fprintf(&b, "  size: %s\n", formatBytes(o.SizeBytes))
 		if o.DirKept {
@@ -68,7 +70,7 @@ func printOrphanReport(out io.Writer, report keyword.OrphanReport, dryRun bool) 
 		}
 		suffix := ""
 		if dryRun {
-			suffix = " (dry run: nothing was deleted)"
+			suffix = " (dry run: nothing was deleted; lock and database checks happen at removal)"
 		}
 		fmt.Fprintf(&b, "%s %d orphaned %s, %s%s\n", summaryVerb, n, noun, formatBytes(report.TotalBytes()), suffix)
 	case len(report.Skipped) == 0:

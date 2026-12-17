@@ -141,7 +141,8 @@ of other worktrees.
 With --orphans, remove instead the indexes of worktrees that no longer exist
 (the ones "cs status" marks as orphans) and nothing else: the index of this
 worktree is not cleared in the same call, and no path argument is accepted.
-Use --dry-run to list what would be removed without deleting anything.
+Use --dry-run to list the candidates without deleting anything; busy or unreadable
+indexes are skipped only when they are actually removed.
 An index is removed only when its root marker is verified and its worktree is
 certainly missing; any other index directory is skipped and reported.`,
 	Args: cobra.MaximumNArgs(1),

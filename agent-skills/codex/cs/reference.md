@@ -88,7 +88,7 @@ Delete the local index of this worktree only. It never touches other worktrees' 
 cs clear
 ```
 
-`cs clear --orphans` instead removes the indexes of worktrees that no longer exist, and only those: never this worktree's index, no path argument, never combined with the normal clear. `--dry-run` (only with `--orphans`) lists what would be removed. Nothing is removed automatically.
+`cs clear --orphans` instead removes the indexes of worktrees that no longer exist, and only those: never this worktree's index, no path argument, never combined with the normal clear. `--dry-run` (only with `--orphans`) lists candidates and deletes nothing; indexes that are busy or unreadable are skipped only by the real run. Nothing is removed automatically.
 
 ```bash
 cs clear --orphans --dry-run
