@@ -34,7 +34,7 @@
 
 ## Known Runtime Caveats
 - [observed] `refs` may fallback to grep when LSP is unavailable; `callers` and `implements` fail fast without LSP.
-- [observed] The retired `CODESIGHT_DB_*`, `CODESIGHT_OLLAMA_HOST`, `CODESIGHT_EMBEDDING_MODEL` and `CODESIGHT_OLLAMA_MAX_INPUT_CHARS` variables are ignored; `cs` prints one stderr warning per variable only when it is set.
+- [observed] The retired `CODESIGHT_DB_*`, `CODESIGHT_OLLAMA_HOST`, `CODESIGHT_EMBEDDING_MODEL` and `CODESIGHT_OLLAMA_MAX_INPUT_CHARS` variables are ignored; whenever configuration is loaded, `cs` prints a stderr warning for each one that is set (likewise for a config file that sets a retired key), and some commands load the configuration more than once, so a warning can appear more than once.
 - [reported] Team reports no shared production `cs` index currently; destructive index operations still require explicit intent.
 
 ## Open Items
