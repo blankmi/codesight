@@ -437,3 +437,28 @@ func TestOpenRejectsMissingRootAndFileRoot(t *testing.T) {
 		t.Fatal("Open succeeded for a file root")
 	}
 }
+
+func TestListIndexesKeepsTheRootMarkerExactly(t *testing.T) {
+	testEnv(t)
+	parent := t.TempDir()
+	root := filepath.Join(parent, "trailing space ")
+	if err := os.Mkdir(root, 0o755); err != nil {
+		t.Fatalf("Mkdir: %v", err)
+	}
+	writeAt(t, root, "a.go", "package a\n", oldTime)
+	ix := openIndex(t, root)
+	refresh(t, ix, false)
+	_ = ix.Close()
+
+	infos, err := ListIndexes("")
+	if err != nil || len(infos) != 1 {
+		t.Fatalf("ListIndexes = %+v, %v", infos, err)
+	}
+	canonical, _ := filepath.EvalSymlinks(root)
+	if infos[0].Root != canonical {
+		t.Errorf("Root = %q, want %q", infos[0].Root, canonical)
+	}
+	if infos[0].Orphan {
+		t.Errorf("a live worktree whose name ends in a space is reported as an orphan")
+	}
+}

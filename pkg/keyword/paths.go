@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"time"
 )
 
@@ -123,7 +122,7 @@ func ListIndexes(stateDir string) ([]IndexInfo, error) {
 			info.SizeBytes += wal.Size()
 		}
 		if data, err := os.ReadFile(filepath.Join(dir, rootMarker)); err == nil {
-			info.Root = strings.TrimSpace(string(data))
+			info.Root = string(data)
 		}
 		if info.Root != "" {
 			if _, err := os.Stat(info.Root); errors.Is(err, fs.ErrNotExist) {
