@@ -13,7 +13,7 @@ Use `cs` as the FIRST tool for any code question. Do not use `rg`, `grep`, `find
 
 ## Default: use `cs <symbol>`
 
-**Always start with `cs <symbol>`** — it finds the file, extracts the definition, and returns refs, plus callers when a language server is available, in one call. You do NOT need to know the file path.
+**Always start with `cs <symbol>`** — it finds the file, extracts the definition, and returns refs, plus callers when a language server is available, in one call. You do NOT need to know the file path. If no callers are shown, that is not evidence the symbol is unused: without a language server `cs` reports no callers; check the refs instead.
 
 ```bash
 cs storeSupplierDeleteList    # finds file, shows definition + refs (+ callers with LSP)
