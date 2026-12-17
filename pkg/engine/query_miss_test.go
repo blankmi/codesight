@@ -9,39 +9,39 @@ import (
 
 func TestQueryTextMissIsExplicit(t *testing.T) {
 	tests := []struct {
-		name         string
-		refs         *mockRefsProvider
-		search       SearchProvider
-		wantText     string
-		wantSemantic string
+		name        string
+		refs        *mockRefsProvider
+		search      SearchProvider
+		wantText    string
+		wantKeyword string
 	}{
 		{
-			name:         "semantic unavailable",
-			refs:         &mockRefsProvider{source: "grep"},
-			search:       &mockSearchProvider{err: errors.New("connect to vector store: connection refused")},
-			wantText:     "no matches",
-			wantSemantic: "unavailable: connect to vector store: connection refused",
+			name:        "keyword search unavailable",
+			refs:        &mockRefsProvider{source: "grep"},
+			search:      &mockSearchProvider{err: errors.New("keyword index busy")},
+			wantText:    "no matches",
+			wantKeyword: "unavailable: keyword index busy",
 		},
 		{
-			name:         "semantic ran and found nothing",
-			refs:         &mockRefsProvider{source: "grep"},
-			search:       &mockSearchProvider{},
-			wantText:     "no matches",
-			wantSemantic: "no results",
+			name:        "keyword search ran and found nothing",
+			refs:        &mockRefsProvider{source: "grep"},
+			search:      &mockSearchProvider{},
+			wantText:    "no matches",
+			wantKeyword: "no results",
 		},
 		{
-			name:         "semantic not configured",
-			refs:         &mockRefsProvider{source: "grep"},
-			search:       nil,
-			wantText:     "no matches",
-			wantSemantic: "not attempted: no semantic search provider configured",
+			name:        "keyword search not configured",
+			refs:        &mockRefsProvider{source: "grep"},
+			search:      nil,
+			wantText:    "no matches",
+			wantKeyword: "not attempted: no keyword search provider configured",
 		},
 		{
-			name:         "text search failed",
-			refs:         &mockRefsProvider{err: errors.New("walk failed")},
-			search:       &mockSearchProvider{},
-			wantText:     "unavailable: walk failed",
-			wantSemantic: "no results",
+			name:        "text search failed",
+			refs:        &mockRefsProvider{err: errors.New("walk failed")},
+			search:      &mockSearchProvider{},
+			wantText:    "unavailable: walk failed",
+			wantKeyword: "no results",
 		},
 	}
 
@@ -62,15 +62,15 @@ func TestQueryTextMissIsExplicit(t *testing.T) {
 			if result.Meta.TextSearch != tt.wantText {
 				t.Errorf("TextSearch = %q, want %q", result.Meta.TextSearch, tt.wantText)
 			}
-			if result.Meta.SemanticSearch != tt.wantSemantic {
-				t.Errorf("SemanticSearch = %q, want %q", result.Meta.SemanticSearch, tt.wantSemantic)
+			if result.Meta.KeywordSearch != tt.wantKeyword {
+				t.Errorf("KeywordSearch = %q, want %q", result.Meta.KeywordSearch, tt.wantKeyword)
 			}
 
 			out := RenderMarkdown(result, false)
 			for _, want := range []string{
 				"# No Matches: `how does the daemon reuse connections`",
 				"- text search: " + tt.wantText,
-				"- semantic search: " + tt.wantSemantic,
+				"- keyword search: " + tt.wantKeyword,
 			} {
 				if !strings.Contains(out, want) {
 					t.Errorf("output missing %q:\n%s", want, out)
@@ -83,7 +83,7 @@ func TestQueryTextMissIsExplicit(t *testing.T) {
 	}
 }
 
-func TestQueryTextHitDoesNotAttemptSemantic(t *testing.T) {
+func TestQueryTextHitDoesNotAttemptKeyword(t *testing.T) {
 	search := &mockSearchProvider{}
 	eng := &Engine{
 		WorkspaceRoot: "/workspace",
@@ -96,10 +96,10 @@ func TestQueryTextHitDoesNotAttemptSemantic(t *testing.T) {
 		t.Fatalf("Status = %q, Missed = %v; want ok", result.Status, result.Missed())
 	}
 	if search.called {
-		t.Error("semantic search must not run after a text hit")
+		t.Error("keyword search must not run after a text hit")
 	}
-	if !strings.HasPrefix(result.Meta.SemanticSearch, "not attempted") {
-		t.Errorf("SemanticSearch = %q, want not attempted", result.Meta.SemanticSearch)
+	if !strings.HasPrefix(result.Meta.KeywordSearch, "not attempted") {
+		t.Errorf("KeywordSearch = %q, want not attempted", result.Meta.KeywordSearch)
 	}
 }
 
@@ -108,7 +108,7 @@ func TestQuerySymbolMissReportsSearchSteps(t *testing.T) {
 		WorkspaceRoot: "/workspace",
 		Extractor:     &mockExtractor{},
 		Refs:          &mockRefsProvider{source: "grep"},
-		Search:        &mockSearchProvider{err: errors.New("milvus unreachable")},
+		Search:        &mockSearchProvider{err: errors.New("index busy")},
 	}
 
 	result, _ := eng.Query(context.Background(), QueryOptions{Query: "Authenticate", Depth: 1})
@@ -116,7 +116,7 @@ func TestQuerySymbolMissReportsSearchSteps(t *testing.T) {
 		t.Fatalf("Status = %q, want not_found_exact", result.Status)
 	}
 	out := RenderMarkdown(result, false)
-	for _, want := range []string{"# No Exact Symbol: `Authenticate`", "- semantic search: unavailable: milvus unreachable"} {
+	for _, want := range []string{"# No Exact Symbol: `Authenticate`", "- keyword search: unavailable: index busy"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}

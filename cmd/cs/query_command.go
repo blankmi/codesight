@@ -6,10 +6,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
-	"time"
 
-	pkg "codesight/pkg"
-	configpkg "codesight/pkg/config"
 	"codesight/pkg/engine"
 	"codesight/pkg/lsp"
 	"github.com/spf13/cobra"
@@ -25,35 +22,16 @@ var queryCmd = &cobra.Command{
 
 var runQueryCommand = executeQueryCommand
 
-// openQuerySearch builds the opener used by the lazy semantic search provider.
-// It is a variable so tests can observe when the semantic step connects.
-var openQuerySearch = semanticSearchOpener
+// openQuerySearch builds the opener used by the lazy keyword search provider.
+// It is a variable so tests can observe when the keyword step runs.
+var openQuerySearch = keywordSearchOpener
 
-const semanticConnectTimeout = 2 * time.Second
-
-// semanticSearchOpener returns a function that connects to the configured
-// vector store and wraps it in a search provider.
-func semanticSearchOpener(cfg *configpkg.Config) func(ctx context.Context) (engine.SearchProvider, func(), error) {
-	return func(ctx context.Context) (engine.SearchProvider, func(), error) {
-		store, err := newStore(cfg)
-		if err != nil {
-			return nil, nil, fmt.Errorf("open vector store: %w", err)
-		}
-
-		connectCtx, cancel := context.WithTimeout(ctx, semanticConnectTimeout)
-		defer cancel()
-		if err := store.Connect(connectCtx); err != nil {
-			return nil, nil, fmt.Errorf("connect to vector store: %w", err)
-		}
-
-		provider := &engine.SemanticSearchAdapter{
-			Searcher: &pkg.Searcher{
-				Store:    store,
-				Embedder: newEmbedder(cfg),
-			},
-			CollectionName: cfg.DB.CollectionName,
-		}
-		return provider, func() { _ = store.Close() }, nil
+// keywordSearchOpener returns a function that builds the keyword search
+// provider, restricted to scope. Building it touches nothing on disk: the index
+// is opened, refreshed and queried only when the provider is searched.
+func keywordSearchOpener(scope string) func(ctx context.Context) (engine.SearchProvider, func(), error) {
+	return func(context.Context) (engine.SearchProvider, func(), error) {
+		return &engine.KeywordSearchAdapter{Scope: scope}, nil, nil
 	}
 }
 
@@ -146,8 +124,8 @@ func executeQueryCommand(ctx context.Context, opts queryCommandOptions) (string,
 		implProvider = &engine.LSPImplAdapter{Engine: implEngine}
 	}
 
-	// Semantic search connects only if the engine reaches that step.
-	searchProvider := &engine.LazySearchProvider{Open: openQuerySearch(currentConfig())}
+	// Keyword search touches the index only if the engine reaches that step.
+	searchProvider := &engine.LazySearchProvider{Open: openQuerySearch(opts.Path)}
 	defer searchProvider.Close()
 
 	depth := opts.Depth

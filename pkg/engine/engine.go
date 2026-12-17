@@ -2,10 +2,13 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
+
+	"codesight/pkg/keyword"
 )
 
 // RefsProvider fetches structured references for a symbol.
@@ -34,7 +37,9 @@ type ListProvider interface {
 	List(path string, directory bool) (output string, warnings []string, err error)
 }
 
-// SearchProvider performs semantic search over indexed code.
+// SearchProvider ranks files of the workspace for a free-text query, with the
+// matched lines of each file. A file that matched on its path alone is returned
+// as one reference with PathOnly set. The limit counts files.
 type SearchProvider interface {
 	Search(ctx context.Context, workspaceRoot, query string, limit int) ([]SymReference, error)
 }
@@ -322,7 +327,7 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 			result.Status = "ok"
 			result.Meta.Confidence = 0.50
 			result.Meta.TextSearch = fmt.Sprintf("%d matches", len(refs))
-			result.Meta.SemanticSearch = "not attempted: text search found matches"
+			result.Meta.KeywordSearch = "not attempted: text search found matches"
 			result.Meta.RefsTotal = len(refs)
 			// Text matches have no definition to anchor proximity scoring on.
 			result.References = ScoreReferences(refs, "", maxItems)
@@ -341,12 +346,12 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 		}
 	}
 
-	// Step 2: semantic search when grep found nothing.
+	// Step 2: keyword search over the local index when grep found nothing.
 	if e.Search == nil {
-		result.Meta.SemanticSearch = "not attempted: no semantic search provider configured"
+		result.Meta.KeywordSearch = "not attempted: no keyword search provider configured"
 		return
 	}
-	result.Meta.SearchChain = append(result.Meta.SearchChain, "semantic")
+	result.Meta.SearchChain = append(result.Meta.SearchChain, "keyword")
 
 	limit := maxItems
 	if limit < 3 {
@@ -355,28 +360,43 @@ func (e *Engine) queryText(ctx context.Context, result *SymbolIntelligence, filt
 
 	refs, err := e.Search.Search(ctx, e.WorkspaceRoot, result.Query, limit)
 	if err != nil {
-		result.Meta.SemanticSearch = "unavailable: " + err.Error()
+		if errors.Is(err, keyword.ErrNoSearchableTerms) {
+			result.Meta.KeywordSearch = "not attempted: " + keyword.ErrNoSearchableTerms.Error()
+			return
+		}
+		result.Meta.KeywordSearch = "unavailable: " + err.Error()
 		return
 	}
 	if len(refs) == 0 {
-		result.Meta.SemanticSearch = "no results"
+		result.Meta.KeywordSearch = "no results"
 		return
+	}
+
+	// Results are counted in files: the provider returns one reference per
+	// matched line, and several for the same file.
+	var files []string
+	seen := make(map[string]bool)
+	for _, ref := range refs {
+		if !seen[ref.File] {
+			seen[ref.File] = true
+			files = append(files, ref.File)
+		}
 	}
 
 	result.Status = "ok"
 	result.Meta.Confidence = 0.40
-	result.Meta.SemanticSearch = fmt.Sprintf("%d results", len(refs))
-	result.Meta.RefsTotal = len(refs)
+	result.Meta.KeywordSearch = fmt.Sprintf("%d %s", len(files), pluralize("file", len(files)))
+	result.Meta.RefsTotal = len(files)
+	result.Meta.RefsShown = len(files)
 	result.References = refs
-	result.Meta.RefsShown = len(refs)
-	result.Meta.RefsSource = "semantic"
+	result.Meta.RefsSource = "keyword"
 
-	for _, ref := range refs {
+	for _, file := range files {
 		result.Ambiguous = append(result.Ambiguous, SymCandidate{
 			Name:   result.Query,
-			Type:   "semantic match",
-			File:   ref.File,
-			Reason: "semantic search",
+			Type:   "keyword match",
+			File:   file,
+			Reason: "keyword search",
 		})
 	}
 }

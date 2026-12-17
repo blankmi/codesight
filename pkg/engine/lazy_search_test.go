@@ -31,7 +31,7 @@ func TestLazySearchProviderOpenedOnlyWhenTextMisses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			opened := 0
 			released := 0
-			inner := &mockSearchProvider{refs: []SymReference{{File: "pkg/b.go", Line: 9, Snippet: "semantic hit"}}}
+			inner := &mockSearchProvider{refs: []SymReference{{File: "pkg/b.go", Line: 9, Snippet: "keyword hit"}}}
 			lazy := &LazySearchProvider{
 				Open: func(ctx context.Context) (SearchProvider, func(), error) {
 					opened++

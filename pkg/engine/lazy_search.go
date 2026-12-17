@@ -6,11 +6,11 @@ import (
 )
 
 // LazySearchProvider defers building its backing SearchProvider until the
-// first Search call, so queries that resolve without the semantic step never
-// pay for connecting to the search backend.
+// first Search call, so queries that resolve without the keyword step never
+// touch the search index.
 type LazySearchProvider struct {
-	// Open connects to the backend and returns the provider together with a
-	// function that releases it. The release function may be nil.
+	// Open builds the provider and returns it together with a function that
+	// releases it. The release function may be nil.
 	Open func(ctx context.Context) (SearchProvider, func(), error)
 
 	once     sync.Once

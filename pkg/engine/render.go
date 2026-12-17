@@ -229,7 +229,7 @@ func renderNotFound(r *SymbolIntelligence, verbose bool) string {
 // mistaken for an exhaustive search: a step may have found nothing, been
 // unavailable, or never run.
 func renderSearchSteps(b *strings.Builder, meta *SymMeta) {
-	if meta.TextSearch == "" && meta.SemanticSearch == "" {
+	if meta.TextSearch == "" && meta.KeywordSearch == "" {
 		return
 	}
 
@@ -237,8 +237,8 @@ func renderSearchSteps(b *strings.Builder, meta *SymMeta) {
 	if meta.TextSearch != "" {
 		fmt.Fprintf(b, "- text search: %s\n", meta.TextSearch)
 	}
-	if meta.SemanticSearch != "" {
-		fmt.Fprintf(b, "- semantic search: %s\n", meta.SemanticSearch)
+	if meta.KeywordSearch != "" {
+		fmt.Fprintf(b, "- keyword search: %s\n", meta.KeywordSearch)
 	}
 	b.WriteByte('\n')
 }
@@ -273,6 +273,12 @@ func renderMatchesOnly(r *SymbolIntelligence, verbose bool) string {
 func renderReferences(b *strings.Builder, title string, r *SymbolIntelligence, verbose bool) {
 	fmt.Fprintf(b, "## %s (%d shown of %d, source: %s)\n",
 		title, r.Meta.RefsShown, r.Meta.RefsTotal, describeSource(r.Meta.RefsSource))
+
+	if r.Meta.RefsSource == "keyword" {
+		writeKeywordGroups(b, r.References, verbose)
+		b.WriteByte('\n')
+		return
+	}
 
 	type group struct {
 		file string
@@ -330,9 +336,9 @@ func describeSource(source string) string {
 	case "lsp":
 		return "lsp"
 	case "grep":
-		return "grep (text matches, not semantic)"
-	case "semantic":
-		return "semantic search"
+		return "grep (text matches)"
+	case "keyword":
+		return "keyword (ranked files)"
 	default:
 		return source
 	}
@@ -344,8 +350,8 @@ func matchNoun(source string, count int) string {
 	switch source {
 	case "grep":
 		noun = "text match"
-	case "semantic":
-		noun = "semantic match"
+	case "keyword":
+		noun = "keyword match"
 	}
 	if count != 1 {
 		if noun == "reference" {

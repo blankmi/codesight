@@ -57,10 +57,10 @@ func (m *mockSearchProvider) Search(ctx context.Context, workspaceRoot, query st
 	return m.refs, m.err
 }
 
-func TestQueryTextFallsBackToSemanticSearch(t *testing.T) {
+func TestQueryTextFallsBackToKeywordSearch(t *testing.T) {
 	search := &mockSearchProvider{
 		refs: []SymReference{
-			{File: "pkg/auth.go", Line: 10, Snippet: "func Authenticate()", Score: 0.87, Reason: "semantic (score 0.87)"},
+			{File: "pkg/auth.go", Line: 10, Snippet: "func Authenticate()", Score: 0.87, Reason: "keyword"},
 		},
 	}
 	eng := &Engine{
@@ -82,22 +82,22 @@ func TestQueryTextFallsBackToSemanticSearch(t *testing.T) {
 	if result.Status != "ok" {
 		t.Errorf("Status = %q, want ok", result.Status)
 	}
-	if result.Meta.RefsSource != "semantic" {
-		t.Errorf("RefsSource = %q, want semantic", result.Meta.RefsSource)
+	if result.Meta.RefsSource != "keyword" {
+		t.Errorf("RefsSource = %q, want keyword", result.Meta.RefsSource)
 	}
 	if !search.called {
-		t.Error("semantic search should have been called")
+		t.Error("keyword search should have been called")
 	}
 	chain := strings.Join(result.Meta.SearchChain, " ")
-	if !strings.Contains(chain, "semantic") {
-		t.Errorf("SearchChain = %v, expected semantic", result.Meta.SearchChain)
+	if !strings.Contains(chain, "keyword") {
+		t.Errorf("SearchChain = %v, expected keyword", result.Meta.SearchChain)
 	}
 	if result.Meta.Confidence != 0.40 {
-		t.Errorf("Confidence = %v, want 0.40 for semantic fallback", result.Meta.Confidence)
+		t.Errorf("Confidence = %v, want 0.40 for keyword fallback", result.Meta.Confidence)
 	}
 }
 
-func TestQueryTextSkipsSemanticWhenGrepSucceeds(t *testing.T) {
+func TestQueryTextSkipsKeywordWhenGrepSucceeds(t *testing.T) {
 	search := &mockSearchProvider{
 		refs: []SymReference{
 			{File: "should/not/appear.go", Line: 1},
@@ -121,7 +121,7 @@ func TestQueryTextSkipsSemanticWhenGrepSucceeds(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if search.called {
-		t.Error("semantic search should NOT be called when grep has results")
+		t.Error("keyword search should NOT be called when grep has results")
 	}
 	if result.Meta.RefsSource != "grep" {
 		t.Errorf("RefsSource = %q, want grep", result.Meta.RefsSource)
@@ -193,7 +193,7 @@ func TestQuerySymbolConfidence(t *testing.T) {
 	}
 }
 
-func TestQueryTextSemanticSearchErrorIsGraceful(t *testing.T) {
+func TestQueryTextKeywordSearchErrorIsGraceful(t *testing.T) {
 	search := &mockSearchProvider{
 		err: errors.New("no index found"),
 	}
@@ -211,8 +211,8 @@ func TestQueryTextSemanticSearchErrorIsGraceful(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if !strings.HasPrefix(result.Meta.SemanticSearch, "unavailable:") || !strings.Contains(result.Meta.SemanticSearch, "no index found") {
-		t.Errorf("SemanticSearch = %q, want unavailable with the cause", result.Meta.SemanticSearch)
+	if !strings.HasPrefix(result.Meta.KeywordSearch, "unavailable:") || !strings.Contains(result.Meta.KeywordSearch, "no index found") {
+		t.Errorf("KeywordSearch = %q, want unavailable with the cause", result.Meta.KeywordSearch)
 	}
 	if result.Status != "not_found" || !result.Missed() {
 		t.Errorf("Status = %q, want not_found", result.Status)
@@ -234,10 +234,10 @@ func TestQueryTextNilSearchProvider(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	// Should not panic and should not have semantic in chain.
+	// Should not panic and should not have keyword in chain.
 	chain := strings.Join(result.Meta.SearchChain, " ")
-	if strings.Contains(chain, "semantic") {
-		t.Errorf("SearchChain should not contain semantic when provider is nil: %v", result.Meta.SearchChain)
+	if strings.Contains(chain, "keyword") {
+		t.Errorf("SearchChain should not contain keyword when provider is nil: %v", result.Meta.SearchChain)
 	}
 }
 

@@ -59,7 +59,7 @@ func setupQueryWorkspace(t *testing.T) {
 func stubQuerySearchOpener(t *testing.T, opens *int, openErr error) {
 	t.Helper()
 	previous := openQuerySearch
-	openQuerySearch = func(*configpkg.Config) func(context.Context) (engine.SearchProvider, func(), error) {
+	openQuerySearch = func(string) func(context.Context) (engine.SearchProvider, func(), error) {
 		return func(context.Context) (engine.SearchProvider, func(), error) {
 			*opens++
 			return nil, nil, openErr
@@ -105,7 +105,7 @@ func TestExecuteQueryCommandConnectsSearchOnTextMiss(t *testing.T) {
 	if opens != 1 {
 		t.Fatalf("search provider opened %d times, want 1", opens)
 	}
-	for _, want := range []string{"# No Matches", "text search: no matches", "semantic search: unavailable: backend down"} {
+	for _, want := range []string{"# No Matches", "text search: no matches", "keyword search: unavailable: backend down"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("output missing %q:\n%s", want, output)
 		}
@@ -225,5 +225,59 @@ func TestExecuteQueryCommandUnresolvedSymbolWithTextHits(t *testing.T) {
 	}
 	if strings.Contains(output, "same file") {
 		t.Errorf("output derives an anchor reason without a definition:\n%s", output)
+	}
+}
+
+func TestExecuteQueryCommandTextMissFallsBackToKeywordIndex(t *testing.T) {
+	setupQueryWorkspace(t)
+	stateDir := t.TempDir()
+	t.Setenv("CODESIGHT_STATE_DIR", stateDir)
+
+	// Words in a different order are not a literal substring, so the text step
+	// misses and the keyword index answers.
+	output, err := executeQueryCommand(context.Background(), queryCommandOptions{
+		Query: "helper reuse_connections lives",
+		Depth: 1,
+		Mode:  "text",
+	})
+	if err != nil {
+		t.Fatalf("executeQueryCommand: %v\n%s", err, output)
+	}
+	for _, want := range []string{"source: keyword (ranked files)", "notes.txt  (lines 1)", ":1  the reuse_connections helper lives here"} {
+		if !strings.Contains(output, want) {
+			t.Errorf("output missing %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(strings.ToLower(output), "semantic") {
+		t.Errorf("output still mentions semantic search:\n%s", output)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(stateDir, "index")); len(entries) != 1 {
+		t.Errorf("index dirs = %d, want the one built by the fallback", len(entries))
+	}
+}
+
+func TestExecuteQueryCommandLiteralHitNeverTouchesTheIndex(t *testing.T) {
+	setupQueryWorkspace(t)
+	stateDir := t.TempDir()
+	t.Setenv("CODESIGHT_STATE_DIR", stateDir)
+
+	if _, err := executeQueryCommand(context.Background(), queryCommandOptions{Query: "reuse_connections", Depth: 1, Mode: "text"}); err != nil {
+		t.Fatalf("executeQueryCommand: %v", err)
+	}
+	if entries, _ := os.ReadDir(stateDir); len(entries) != 0 {
+		t.Fatalf("a literal hit created state: %v", entries)
+	}
+}
+
+func TestExecuteQueryCommandKeywordFailureIsReportedAsUnavailable(t *testing.T) {
+	setupQueryWorkspace(t)
+	t.Setenv("CODESIGHT_STATE_DIR", t.TempDir())
+
+	output, err := executeQueryCommand(context.Background(), queryCommandOptions{Query: "* ?", Depth: 1, Mode: "text"})
+	if !errors.Is(err, errQueryMiss) {
+		t.Fatalf("error = %v, want errQueryMiss", err)
+	}
+	if !strings.Contains(output, "- keyword search: not attempted: query has no searchable terms") {
+		t.Errorf("output:\n%s", output)
 	}
 }

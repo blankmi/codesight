@@ -37,7 +37,7 @@ func TestQuerySymbolWithoutDefinitionReportsTextMatchesOnly(t *testing.T) {
 		t.Errorf("Definition = %+v, want nil", result.Definition)
 	}
 	if search.called {
-		t.Error("semantic search must not run when text matches exist")
+		t.Error("keyword search must not run when text matches exist")
 	}
 
 	// No reason may be derived relative to an anchor: there is no definition.

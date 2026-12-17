@@ -67,9 +67,9 @@ func TestRenderReferencesVerboseShowsScoresAndReasons(t *testing.T) {
 
 func TestRenderReferencesNamesTheSource(t *testing.T) {
 	tests := map[string]string{
-		"lsp":      "source: lsp)",
-		"grep":     "source: grep (text matches, not semantic))",
-		"semantic": "source: semantic search)",
+		"lsp":     "source: lsp)",
+		"grep":    "source: grep (text matches))",
+		"keyword": "source: keyword (ranked files))",
 	}
 	for source, want := range tests {
 		out := RenderMarkdown(referencesResult(source), false)

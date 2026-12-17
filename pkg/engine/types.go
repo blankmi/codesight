@@ -65,6 +65,13 @@ type SymReference struct {
 	Snippet string
 	Score   float64
 	Reason  string
+
+	// Keyword results only: the enclosing symbol of the matched line, and a
+	// file that matched on its path or identifiers with no matching line
+	// (Line is 0 and Snippet empty).
+	Symbol     string
+	SymbolKind string
+	PathOnly   bool
 }
 
 // SymCaller is a scored incoming caller.
@@ -107,16 +114,16 @@ type SymMeta struct {
 	SearchChain []string
 	Confidence  float64
 	Budget      SymBudget
-	RefsSource  string // lsp | grep | semantic
-	// TextSearch and SemanticSearch describe the outcome of each search step
+	RefsSource  string // lsp | grep | keyword
+	// TextSearch and KeywordSearch describe the outcome of each search step
 	// for queries that reach the text fallback; empty when the step does not
 	// apply to the query.
-	TextSearch     string
-	SemanticSearch string
-	RefsShown      int
-	RefsTotal      int
-	Errors         []string
-	NextHint       string
+	TextSearch    string
+	KeywordSearch string
+	RefsShown     int
+	RefsTotal     int
+	Errors        []string
+	NextHint      string
 }
 
 // Missed reports whether the query found nothing it can present: no symbol,
