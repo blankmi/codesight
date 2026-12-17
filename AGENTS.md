@@ -1,5 +1,5 @@
 - **Purpose**: Workspace safety rules and navigation map for AI coding agents.
-- **Last verified**: 2026-03-17
+- **Last verified**: 2026-12-17
 - **Source**: mixed
 
 ## Core Documentation
@@ -12,8 +12,8 @@
 - [reported] Codesight is a unified code intelligence CLI for large codebases.
 - [reported] Primary language is Go (`go 1.25.7` minimum toolchain).
 - [observed] Runtime surface is Cobra command wiring in `cmd/cs`.
-- [observed] Core engines live in `pkg/*` (`index/search/extract/lsp/vectorstore/embedding`).
-- [observed] External runtime dependencies include Milvus, Ollama, and language servers.
+- [observed] Core engines live in `pkg/*` (`keyword/engine/extract/lsp/config/ignore/splitter`).
+- [observed] External runtime dependencies are language servers only; the keyword index is a local SQLite file and no network connection is made. Milvus and Ollama support was removed; the `db.*`/`embedding.*` settings are ignored and warn when set.
 
 ## Guardrails
 - Protected paths unless task explicitly requires edits:
@@ -37,10 +37,9 @@
 - Testing rules:
   - Update/add tests in the same package as behavior changes.
   - If touching `cmd/cs`, update command tests in `cmd/cs/*_test.go`.
-  - If touching `pkg/vectorstore`, add tests first before behavior changes.
-  - Run all available checks before handoff: `go test ./...`, `make build`, `make lint`. Note: `make test-integration` requires Docker + Milvus and is NOT available in agent containers.
+  - Run all available checks before handoff: `go test ./...`, `make build`, `make lint`.
 - Data/index rules:
-  - Treat `cs clear` and collection drops as destructive.
+  - Treat `cs clear` (it deletes the local keyword index) as destructive.
   - Do not add schema/migration-like behavior without explicit task scope.
   - Avoid changing index metadata semantics unless compatibility work is explicitly requested.
 - Branch/release rules:

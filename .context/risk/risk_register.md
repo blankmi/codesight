@@ -1,24 +1,22 @@
 - **Purpose**: Risk inventory and avoidance guidance for low-blast-radius agent changes.
-- **Last verified**: 2026-03-17
+- **Last verified**: 2026-12-17
 - **Source**: mixed
 
 ## Risk Register
 
 | ID | Risk | Severity | Evidence | Mitigation | Source |
 |---|---|---|---|---|---|
-| R-001 | Monolithic command wiring hotspot in `cmd/cs/main.go` increases merge/regression risk | High | file is 1145 lines | keep edits narrow and add/adjust command tests | observed |
-| R-002 | `pkg/vectorstore` has no direct unit tests | High | 0 `_test.go` files | add tests first before behavior changes | mixed (observed + reported) |
-| R-003 | Network-dependent commands fail when Milvus/Ollama are unavailable | High | `cs index` failed locally with Ollama connection refused | include explicit runtime dependency checks in task verification | verified |
+| R-001 | Monolithic command wiring hotspot in `cmd/cs/main.go` increases merge/regression risk | High | file is 817 lines | keep edits narrow and add/adjust command tests | observed |
 | R-004 | Planning/coordination docs are stale vs code reality | Medium | `docs/prd/.../status.md` remains all `PENDING` | treat docs as protected unless explicitly task-scoped | observed |
 | R-005 | Non-release CI gate location is ambiguous | Medium | only release workflow in repo + GitLab remote | confirm authoritative non-release CI before merge-gate automation | mixed |
-| R-006 | Transitive dependency drift is significant | Medium | `go list -m -u` shows lag in grpc/protobuf/x/* deps | isolate dependency upgrades into dedicated tasks | verified |
-| R-007 | `cs clear` is destructive and drops collections | High | `runClear` invokes collection drop | require explicit intent; never run implicitly in automation | observed |
+| R-006 | Transitive dependency drift is significant | Medium | `go list -m -u` shows lag in x/* deps | isolate dependency upgrades into dedicated tasks | verified |
+| R-007 | `cs clear` is destructive and deletes the local keyword index (`--orphans`: those of deleted worktrees) | High | `runClear` removes index files under the state dir | require explicit intent; never run implicitly in automation | observed |
 | R-008 | LSP behavior varies by language-server availability | Medium | refs fallback vs callers/implements fail-fast | encode LSP assumptions in plans and tests | observed |
-| R-009 | Lint baseline is currently non-green | Medium | `make lint` reports baseline `errcheck`/`unused` findings | separate baseline cleanup from feature tasks | verified |
+| R-009 | Lint baseline is currently non-green | Medium | `make lint` reports baseline `errcheck`/`staticcheck` findings | separate baseline cleanup from feature tasks | verified |
 | R-010 | Agent-scope drift into protected governance files | High | maintainers flagged docs/specs/prompts/release as protected | enforce protected-path checks before edits | reported |
 
 ## Hotspots (>500 lines)
-- [observed] `cmd/cs/main.go` (1145)
+- [observed] `cmd/cs/main.go` (817)
 - [observed] `pkg/extract/extract.go` (643)
 - [observed] `cmd/cs/callers_command_test.go` (534)
 - [observed] `pkg/lsp/refs_test.go` (514)

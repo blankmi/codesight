@@ -1,5 +1,5 @@
 - **Purpose**: High-level architecture map for safe feature placement and change scoping.
-- **Last verified**: 2026-03-17
+- **Last verified**: 2026-12-17
 - **Source**: mixed
 
 ## Identity
@@ -13,33 +13,26 @@
 ```text
 User shell / agent
   -> cmd/cs (Cobra command layer)
-    -> pkg (index/search orchestration)
-      -> pkg/splitter + pkg/walker + pkg/ignore (file discovery/chunking)
-      -> pkg/embedding (Ollama embedding client)
-      -> pkg/vectorstore (Milvus persistence)
+    -> pkg/keyword (local keyword index: SQLite FTS5, refresh, BM25 search)
+      -> pkg (walker.go: strict scan) + pkg/ignore (file discovery)
     -> pkg/extract (tree-sitter symbol extraction)
     -> pkg/lsp (refs/callers/implements over JSON-RPC stdio)
       -> external language servers (gopls, pylsp, jdtls, tsserver, rust-analyzer, clangd)
 ```
 
 - [observed] Command wiring remains centralized in `cmd/cs/main.go`.
-- [observed] `pkg/indexer.go` orchestrates walk -> split -> embed -> insert.
-- [observed] `pkg/searcher.go` orchestrates query embed -> vector search -> formatted output.
+- [observed] `pkg/keyword` orchestrates scan -> refresh the SQLite index -> BM25 search; it makes no network call.
 - [observed] `pkg/extract` and `pkg/lsp` are engine layers consumed by CLI handlers.
 
 ## External Integrations
 
 | Integration | Usage | Runtime impact | Source |
 |---|---|---|---|
-| Milvus | semantic vector storage | index/search/status/clear fail without connectivity | observed (`pkg/vectorstore/milvus.go`, `cmd/cs/main.go`) |
-| Ollama | embedding generation | index/search fail when endpoint/model unavailable | observed (`pkg/embedding/ollama.go`) |
 | Language servers | refs/callers/implements | `refs` may fallback to grep; callers/implements fail fast | observed (`pkg/lsp/*.go`, `cmd/cs/main.go`) |
-| Git executable | commit metadata for index/status | degraded metadata/staleness checks if unavailable | observed (`cmd/cs/main.go`) |
-| Docker (test-only) | Milvus integration harness | integration script cannot run without Docker daemon | observed (`scripts/test-integration.sh`) |
 
 ## State and Data Boundaries
-- [observed] Collection naming is path-hash based (`pkg/version.go`).
-- [observed] Index metadata stores branch/commit/ignore fingerprint/file+chunk counts (`pkg/vectorstore/store.go`).
+- [observed] The keyword index is one SQLite file per worktree under `${CODESIGHT_STATE_DIR:-~/.codesight}/index/<hash of the worktree root>/` (`pkg/keyword`).
+- [observed] Retired `db.*`/`embedding.*` settings and their `CODESIGHT_*` variables are ignored and warn on stderr only when set (`pkg/config/config.go`).
 - [observed] Ignore fingerprint combines defaults + `.gitignore` + `.csignore` + extra patterns (`pkg/ignore/matcher.go`).
 - [observed] LSP lifecycle metadata is persisted under `${CODESIGHT_STATE_DIR:-~/.codesight}` (`pkg/lsp/lifecycle.go`).
 

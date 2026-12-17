@@ -1,5 +1,5 @@
 - **Purpose**: Reusable execution templates extracted from clean approvals.
-- **Last updated**: 2026-03-17
+- **Last updated**: 2026-12-17
 - **Run**: codesight-project-config, lsp-performance-persistent-client-connections
 
 ## Templates
@@ -9,7 +9,7 @@
 3. Preserve deterministic output and existing error string contracts.
 4. Add/extend command tests for happy path, validation errors, and path fallback/no-clobber behavior.
 5. Run verification sequence: `go test ./cmd/cs -run <suite>`, `go test ./...`, `go build ./...`, `make build`.
-6. Report known non-blocking baseline caveats separately (`make lint` baseline, Docker absence for integration tests).
+6. Report known non-blocking baseline caveats separately (`make lint` baseline).
 
 [PB-002] Template: Command-Aware PreRun Safety
 1. Audit `PersistentPreRunE` effects for every command before introducing shared runtime config loads.

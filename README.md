@@ -105,9 +105,6 @@ make lint
 # Optional wrapper around tests
 make test
 
-# Integration coverage requires Docker + Milvus
-make test-integration
-
 # Smoke test the binary
 bin/cs --help
 ```
@@ -283,10 +280,6 @@ Use `cs config [path]` to inspect the final values and where they came from.
 ```toml
 project_root = ".."
 
-[embedding]
-model = "bge-m3"
-max_input_chars = 12000
-
 [index]
 warm_lsp = true
 
@@ -319,19 +312,13 @@ Notes:
 
 | Variable | Config key | Default / behavior |
 |---|---|---|
-| `CODESIGHT_DB_TYPE` | `db.type` | `milvus` |
-| `CODESIGHT_DB_ADDRESS` | `db.address` | `localhost:19530` |
-| `CODESIGHT_DB_TOKEN` | `db.token` | empty |
-| `CODESIGHT_OLLAMA_HOST` | `embedding.ollama_host` | `http://127.0.0.1:11434` |
-| `CODESIGHT_EMBEDDING_MODEL` | `embedding.model` | `bge-m3` |
-| `CODESIGHT_OLLAMA_MAX_INPUT_CHARS` | `embedding.max_input_chars` | `0` means auto/default behavior |
 | `CODESIGHT_STATE_DIR` | `state_dir` | runtime default is `${HOME}/.codesight` |
 | `CODESIGHT_GRADLE_JAVA_HOME` | `lsp.java.gradle_java_home` | unset |
 | `CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT` | `lsp.daemon.idle_timeout` | `10m` |
 | `CODESIGHT_LSP_DAEMON_WARMUP_PROBE_TIMEOUT` | `lsp.daemon.warmup_probe_timeout` | unset |
 | `CODESIGHT_PROJECT_ROOT` | `project_root` | unset |
 
-The `db.*` and `embedding.*` settings and their `CODESIGHT_DB_*`/`CODESIGHT_OLLAMA_*`/`CODESIGHT_EMBEDDING_MODEL` variables no longer affect `cs index`, `cs search`, `cs status`, or `cs clear`, which use the local index and need no server. They remain until the Milvus code is removed.
+Milvus and Ollama support was removed. The `db.*` and `embedding.*` config keys and the `CODESIGHT_DB_TYPE`, `CODESIGHT_DB_ADDRESS`, `CODESIGHT_DB_TOKEN`, `CODESIGHT_DB_COLLECTION_NAME`, `CODESIGHT_OLLAMA_HOST`, `CODESIGHT_EMBEDDING_MODEL` and `CODESIGHT_OLLAMA_MAX_INPUT_CHARS` variables have no effect: they are not shown by `cs config` and not written by `cs init`. `cs` prints one warning line per key or variable on stderr only when one of them is explicitly set, in a config file or in the environment; it stays silent otherwise. Remove them to silence the warning. `cs` makes no network connection: the keyword index is a local file and LSP servers are reached over stdio or a local unix socket.
 
 `cs` also supports a root-level `.csignore` file. Its patterns are additive with `.gitignore` and apply to indexing, search result filtering, extraction, refs fallback, LSP result filtering, and language detection within the target root.
 
@@ -385,15 +372,10 @@ pkg/
 ├── config/            Config loading, precedence, and provenance
 ├── keyword/           Local keyword index: SQLite FTS5 storage, refresh, BM25 search
 ├── snippet/           Bounds the width of matched lines before display
-├── vectorstore/       Milvus storage (no longer used by the commands; to be removed)
-├── embedding/         Ollama embeddings (no longer used by the commands; to be removed)
 ├── splitter/          AST-aware and fallback chunking
 ├── extract/           Symbol extraction engine
 ├── lsp/               Navigation engines and daemon lifecycle
 ├── ignore/            .gitignore + .csignore matching
-├── indexer.go         Milvus indexing pipeline (unused by the commands)
-├── searcher.go        Milvus search pipeline (unused by the commands)
-├── version.go         Milvus collection naming and staleness logic (unused by the commands)
 └── walker.go          Ignore-aware filesystem traversal, including the strict scan the keyword index uses
 ```
 

@@ -1,13 +1,14 @@
 - **Purpose**: Prioritized QA questions to close safety-critical ambiguities before autonomous code changes.
-- **Last verified**: 2026-03-17
+- **Last verified**: 2026-12-17
 - **Source**: mixed
 
 ## Runtime
 
-1. **[P0] Question**: Are worker agents allowed to run network-dependent commands (`cs index/search/status/clear`, integration tests) in normal task execution, or should they default to offline-safe work only?
+1. **[P0] Question**: Are worker agents allowed to run network-dependent commands (`cs index/search/status/clear`) in normal task execution, or should they default to offline-safe work only?
 - **Why it matters for agent safety**: Running these commands without approved runtime assumptions can create false failures or unsafe execution behavior.
 - **Artifacts to update**: `/.context/engineering/build_test_run.md`, `/AGENTS.md`, `/.context/risk/risk_register.md`
 - **Answer [reported]**: Agents normally run in docker containers in yolo mode, so they can run network-dependent commands.
+- **Update**: no command is network-dependent any more; Milvus and Ollama support was removed and `cs` makes no network connection.
 
 2. **[P1] Question**: Is `go 1.25.7` in `go.mod` the minimum required toolchain for contributors/agents?
 - **Why it matters for agent safety**: Wrong toolchain can break builds or produce incompatible changes.
@@ -28,24 +29,24 @@
 
 ## Data
 
-5. **[P0] Question**: Should agents run `cs clear` or drop/recreate collections in shared environments?
+5. **[P0] Question**: Should agents run `cs clear` in shared environments?
 - **Why it matters for agent safety**: Wrong assumption can cause data loss in shared systems.
 - **Artifacts to update**: `/.context/codebase/entrypoints.md`, `/.context/risk/risk_register.md`, `/AGENTS.md`
 - **Answer [reported]**: Team currently has no shared production `cs` index.
 
-6. **[P1] Question**: Is a pinned Milvus/Ollama version matrix required for local/CI use?
+6. **[P1] Question**: Is a pinned Milvus/Ollama version matrix required for local/CI use? (Retired: Milvus and Ollama support was removed.)
 - **Why it matters for agent safety**: Version ambiguity can create nondeterministic indexing and integration failures.
 - **Artifacts to update**: `/.context/project_facts.yaml`, `/.context/engineering/build_test_run.md`, `/.context/codebase/dependency_report.md`
 - **Answer [reported]**: No.
 
 ## Testing
 
-7. **[P0] Question**: Is `go test ./...` sufficient, or must `make lint` and/or `make test-integration` also pass before merging?
+7. **[P0] Question**: Is `go test ./...` sufficient, or must `make lint` also pass before merging?
 - **Why it matters for agent safety**: Under-testing risks regressions; unclear gates block delivery.
 - **Artifacts to update**: `/.context/engineering/build_test_run.md`, `/AGENTS.md`, `/.context/handoff/quality_checklist.md`
 - **Answer [reported]**: All available tests should pass before merging unless stated otherwise.
 
-8. **[P1] Question**: For `pkg/vectorstore` changes, should agents add tests first before behavior edits?
+8. **[P1] Question**: For `pkg/vectorstore` changes, should agents add tests first before behavior edits? (Retired: `pkg/vectorstore` was removed.)
 - **Why it matters for agent safety**: Low coverage in persistence code increases regression risk.
 - **Artifacts to update**: `/.context/risk/risk_register.md`, `/AGENTS.md`, `/.context/handoff/quality_checklist.md`
 - **Answer [reported]**: Yes.
