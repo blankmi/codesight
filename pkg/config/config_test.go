@@ -11,29 +11,6 @@ import (
 func TestDefaults(t *testing.T) {
 	cfg := Defaults()
 
-	if cfg.DB.Type != "milvus" {
-		t.Fatalf("DB.Type = %q, want %q", cfg.DB.Type, "milvus")
-	}
-	if cfg.DB.Address != "localhost:19530" {
-		t.Fatalf("DB.Address = %q, want %q", cfg.DB.Address, "localhost:19530")
-	}
-	if cfg.DB.Token != "" {
-		t.Fatalf("DB.Token = %q, want empty", cfg.DB.Token)
-	}
-	if cfg.DB.CollectionName != "" {
-		t.Fatalf("DB.CollectionName = %q, want empty", cfg.DB.CollectionName)
-	}
-
-	if cfg.Embedding.OllamaHost != "http://127.0.0.1:11434" {
-		t.Fatalf("Embedding.OllamaHost = %q, want %q", cfg.Embedding.OllamaHost, "http://127.0.0.1:11434")
-	}
-	if cfg.Embedding.Model != "bge-m3" {
-		t.Fatalf("Embedding.Model = %q, want %q", cfg.Embedding.Model, "bge-m3")
-	}
-	if cfg.Embedding.MaxInputChars != 0 {
-		t.Fatalf("Embedding.MaxInputChars = %d, want 0", cfg.Embedding.MaxInputChars)
-	}
-
 	if cfg.StateDir != "" {
 		t.Fatalf("StateDir = %q, want empty", cfg.StateDir)
 	}
@@ -85,12 +62,8 @@ func TestLoadConfig_UserOnly(t *testing.T) {
 	clearConfigEnv(t)
 
 	writeFile(t, filepath.Join(homeDir, ".codesight", "config.toml"), `
-[db]
-collection_name = "user-shared"
-
-[embedding]
-model = "user-model"
-max_input_chars = 2048
+[lsp.java]
+timeout = "90s"
 
 [lsp.go]
 build_flags = ["-tags=integration"]
@@ -101,33 +74,21 @@ build_flags = ["-tags=integration"]
 		t.Fatalf("LoadConfig returned error: %v", err)
 	}
 
-	if cfg.Embedding.Model != "user-model" {
-		t.Fatalf("Embedding.Model = %q, want %q", cfg.Embedding.Model, "user-model")
-	}
-	if cfg.Embedding.MaxInputChars != 2048 {
-		t.Fatalf("Embedding.MaxInputChars = %d, want %d", cfg.Embedding.MaxInputChars, 2048)
+	if cfg.LSP.Java.Timeout != "90s" {
+		t.Fatalf("LSP.Java.Timeout = %q, want %q", cfg.LSP.Java.Timeout, "90s")
 	}
 	if len(cfg.LSP.Go.BuildFlags) != 1 || cfg.LSP.Go.BuildFlags[0] != "-tags=integration" {
 		t.Fatalf("LSP.Go.BuildFlags = %#v, want [-tags=integration]", cfg.LSP.Go.BuildFlags)
 	}
-	if cfg.DB.Address != "localhost:19530" {
-		t.Fatalf("DB.Address = %q, want default", cfg.DB.Address)
-	}
-	if cfg.DB.CollectionName != "user-shared" {
-		t.Fatalf("DB.CollectionName = %q, want %q", cfg.DB.CollectionName, "user-shared")
+	if cfg.LSP.Daemon.IdleTimeout != "10m" {
+		t.Fatalf("LSP.Daemon.IdleTimeout = %q, want default", cfg.LSP.Daemon.IdleTimeout)
 	}
 
-	if cfg.Provenance[keyEmbeddingModel] != userConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyEmbeddingModel, cfg.Provenance[keyEmbeddingModel], userConfigSource)
-	}
-	if cfg.Provenance[keyEmbeddingMaxInput] != userConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyEmbeddingMaxInput, cfg.Provenance[keyEmbeddingMaxInput], userConfigSource)
+	if cfg.Provenance[keyLSPJavaTimeout] != userConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPJavaTimeout, cfg.Provenance[keyLSPJavaTimeout], userConfigSource)
 	}
 	if cfg.Provenance[keyLSPGoBuildFlags] != userConfigSource {
 		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPGoBuildFlags, cfg.Provenance[keyLSPGoBuildFlags], userConfigSource)
-	}
-	if cfg.Provenance[keyDBCollectionName] != userConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyDBCollectionName, cfg.Provenance[keyDBCollectionName], userConfigSource)
 	}
 }
 
@@ -137,18 +98,18 @@ func TestLoadConfig_ProjectOverridesUser(t *testing.T) {
 	clearConfigEnv(t)
 
 	writeFile(t, filepath.Join(homeDir, ".codesight", "config.toml"), `
-[embedding]
-model = "user-model"
+[lsp.java]
+timeout = "90s"
 
-[db]
-address = "user:19530"
+[lsp.daemon]
+idle_timeout = "5m"
 `)
 	writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
-[db]
-collection_name = "project-shared"
+[lsp.java]
+timeout = "120s"
 
-[embedding]
-model = "project-model"
+[index]
+warm_lsp = true
 `)
 
 	cfg, err := LoadConfig(projectDir)
@@ -156,24 +117,24 @@ model = "project-model"
 		t.Fatalf("LoadConfig returned error: %v", err)
 	}
 
-	if cfg.Embedding.Model != "project-model" {
-		t.Fatalf("Embedding.Model = %q, want %q", cfg.Embedding.Model, "project-model")
+	if cfg.LSP.Java.Timeout != "120s" {
+		t.Fatalf("LSP.Java.Timeout = %q, want %q", cfg.LSP.Java.Timeout, "120s")
 	}
-	if cfg.DB.Address != "user:19530" {
-		t.Fatalf("DB.Address = %q, want user value", cfg.DB.Address)
+	if cfg.LSP.Daemon.IdleTimeout != "5m" {
+		t.Fatalf("LSP.Daemon.IdleTimeout = %q, want user value", cfg.LSP.Daemon.IdleTimeout)
 	}
-	if cfg.DB.CollectionName != "project-shared" {
-		t.Fatalf("DB.CollectionName = %q, want %q", cfg.DB.CollectionName, "project-shared")
+	if !cfg.Index.WarmLSP {
+		t.Fatal("Index.WarmLSP = false, want project value true")
 	}
 
-	if cfg.Provenance[keyEmbeddingModel] != projectConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyEmbeddingModel, cfg.Provenance[keyEmbeddingModel], projectConfigSource)
+	if cfg.Provenance[keyLSPJavaTimeout] != projectConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPJavaTimeout, cfg.Provenance[keyLSPJavaTimeout], projectConfigSource)
 	}
-	if cfg.Provenance[keyDBAddress] != userConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyDBAddress, cfg.Provenance[keyDBAddress], userConfigSource)
+	if cfg.Provenance[keyLSPDaemonTimeout] != userConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPDaemonTimeout, cfg.Provenance[keyLSPDaemonTimeout], userConfigSource)
 	}
-	if cfg.Provenance[keyDBCollectionName] != projectConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyDBCollectionName, cfg.Provenance[keyDBCollectionName], projectConfigSource)
+	if cfg.Provenance[keyIndexWarmLSP] != projectConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyIndexWarmLSP, cfg.Provenance[keyIndexWarmLSP], projectConfigSource)
 	}
 }
 
@@ -183,28 +144,18 @@ func TestLoadConfig_EnvOverridesAll(t *testing.T) {
 	clearConfigEnv(t)
 
 	writeFile(t, filepath.Join(homeDir, ".codesight", "config.toml"), `
-[db]
-type = "userdb"
-address = "user:19530"
+state_dir = "/user/state"
 
-[embedding]
-model = "user-model"
+[lsp.daemon]
+idle_timeout = "5m"
 `)
 	writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
-[db]
-type = "projectdb"
+state_dir = "/project/state"
 
-[embedding]
-model = "project-model"
+[lsp.daemon]
+idle_timeout = "6m"
 `)
 
-	t.Setenv("CODESIGHT_DB_TYPE", "envdb")
-	t.Setenv("CODESIGHT_DB_ADDRESS", "env:19530")
-	t.Setenv("CODESIGHT_DB_TOKEN", "token-123")
-	t.Setenv("CODESIGHT_DB_COLLECTION_NAME", "env-shared")
-	t.Setenv("CODESIGHT_OLLAMA_HOST", "http://localhost:9999")
-	t.Setenv("CODESIGHT_EMBEDDING_MODEL", "env-model")
-	t.Setenv("CODESIGHT_OLLAMA_MAX_INPUT_CHARS", "8192")
 	t.Setenv("CODESIGHT_STATE_DIR", "/tmp/codesight-state")
 	t.Setenv("CODESIGHT_GRADLE_JAVA_HOME", "/usr/lib/jvm/java-17")
 	t.Setenv("CODESIGHT_LSP_JAVA_RUNTIME_HOME", "/usr/lib/jvm/java-21")
@@ -215,27 +166,6 @@ model = "project-model"
 		t.Fatalf("LoadConfig returned error: %v", err)
 	}
 
-	if cfg.DB.Type != "envdb" {
-		t.Fatalf("DB.Type = %q, want env override", cfg.DB.Type)
-	}
-	if cfg.DB.Address != "env:19530" {
-		t.Fatalf("DB.Address = %q, want env override", cfg.DB.Address)
-	}
-	if cfg.DB.Token != "token-123" {
-		t.Fatalf("DB.Token = %q, want env override", cfg.DB.Token)
-	}
-	if cfg.DB.CollectionName != "env-shared" {
-		t.Fatalf("DB.CollectionName = %q, want env override", cfg.DB.CollectionName)
-	}
-	if cfg.Embedding.OllamaHost != "http://localhost:9999" {
-		t.Fatalf("Embedding.OllamaHost = %q, want env override", cfg.Embedding.OllamaHost)
-	}
-	if cfg.Embedding.Model != "env-model" {
-		t.Fatalf("Embedding.Model = %q, want env override", cfg.Embedding.Model)
-	}
-	if cfg.Embedding.MaxInputChars != 8192 {
-		t.Fatalf("Embedding.MaxInputChars = %d, want env override", cfg.Embedding.MaxInputChars)
-	}
 	if cfg.StateDir != "/tmp/codesight-state" {
 		t.Fatalf("StateDir = %q, want env override", cfg.StateDir)
 	}
@@ -249,17 +179,8 @@ model = "project-model"
 		t.Fatalf("LSP.Daemon.IdleTimeout = %q, want env override", cfg.LSP.Daemon.IdleTimeout)
 	}
 
-	if cfg.Provenance[keyDBType] != "CODESIGHT_DB_TYPE" {
-		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_DB_TYPE", keyDBType, cfg.Provenance[keyDBType])
-	}
-	if cfg.Provenance[keyEmbeddingModel] != "CODESIGHT_EMBEDDING_MODEL" {
-		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_EMBEDDING_MODEL", keyEmbeddingModel, cfg.Provenance[keyEmbeddingModel])
-	}
-	if cfg.Provenance[keyDBCollectionName] != "CODESIGHT_DB_COLLECTION_NAME" {
-		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_DB_COLLECTION_NAME", keyDBCollectionName, cfg.Provenance[keyDBCollectionName])
-	}
-	if cfg.Provenance[keyEmbeddingMaxInput] != "CODESIGHT_OLLAMA_MAX_INPUT_CHARS" {
-		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_OLLAMA_MAX_INPUT_CHARS", keyEmbeddingMaxInput, cfg.Provenance[keyEmbeddingMaxInput])
+	if cfg.Provenance[keyStateDir] != "CODESIGHT_STATE_DIR" {
+		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_STATE_DIR", keyStateDir, cfg.Provenance[keyStateDir])
 	}
 	if cfg.Provenance[keyLSPDaemonTimeout] != "CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT" {
 		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT", keyLSPDaemonTimeout, cfg.Provenance[keyLSPDaemonTimeout])
@@ -304,19 +225,17 @@ func TestLoadConfig_Provenance(t *testing.T) {
 	clearConfigEnv(t)
 
 	writeFile(t, filepath.Join(homeDir, ".codesight", "config.toml"), `
-[embedding]
-model = "user-model"
+[lsp.java]
+timeout = "90s"
 
 [index]
 warm_lsp = true
 `)
 	writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
-[db]
-address = "project:19530"
+[lsp.go]
+build_flags = ["-race"]
 `)
-	t.Setenv("CODESIGHT_EMBEDDING_MODEL", "env-model")
-	t.Setenv("CODESIGHT_DB_TYPE", "envdb")
-	t.Setenv("CODESIGHT_DB_COLLECTION_NAME", "env-shared")
+	t.Setenv("CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT", "45s")
 
 	cfg, err := LoadConfig(projectDir)
 	if err != nil {
@@ -326,17 +245,14 @@ address = "project:19530"
 	if len(cfg.Provenance) != len(allConfigKeys()) {
 		t.Fatalf("len(Provenance) = %d, want %d", len(cfg.Provenance), len(allConfigKeys()))
 	}
-	if cfg.Provenance[keyDBType] != "CODESIGHT_DB_TYPE" {
-		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_DB_TYPE", keyDBType, cfg.Provenance[keyDBType])
+	if cfg.Provenance[keyLSPDaemonTimeout] != "CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT" {
+		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT", keyLSPDaemonTimeout, cfg.Provenance[keyLSPDaemonTimeout])
 	}
-	if cfg.Provenance[keyDBAddress] != projectConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyDBAddress, cfg.Provenance[keyDBAddress], projectConfigSource)
+	if cfg.Provenance[keyLSPGoBuildFlags] != projectConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPGoBuildFlags, cfg.Provenance[keyLSPGoBuildFlags], projectConfigSource)
 	}
-	if cfg.Provenance[keyEmbeddingModel] != "CODESIGHT_EMBEDDING_MODEL" {
-		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_EMBEDDING_MODEL", keyEmbeddingModel, cfg.Provenance[keyEmbeddingModel])
-	}
-	if cfg.Provenance[keyDBCollectionName] != "CODESIGHT_DB_COLLECTION_NAME" {
-		t.Fatalf("Provenance[%q] = %q, want CODESIGHT_DB_COLLECTION_NAME", keyDBCollectionName, cfg.Provenance[keyDBCollectionName])
+	if cfg.Provenance[keyLSPJavaTimeout] != userConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPJavaTimeout, cfg.Provenance[keyLSPJavaTimeout], userConfigSource)
 	}
 	if cfg.Provenance[keyIndexWarmLSP] != userConfigSource {
 		t.Fatalf("Provenance[%q] = %q, want %q", keyIndexWarmLSP, cfg.Provenance[keyIndexWarmLSP], userConfigSource)
@@ -352,8 +268,8 @@ func TestLoadConfig_PartialOverride(t *testing.T) {
 	clearConfigEnv(t)
 
 	writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
-[embedding]
-model = "project-model"
+[lsp.java]
+timeout = "90s"
 `)
 
 	cfg, err := LoadConfig(projectDir)
@@ -361,14 +277,14 @@ model = "project-model"
 		t.Fatalf("LoadConfig returned error: %v", err)
 	}
 
-	if cfg.Embedding.Model != "project-model" {
-		t.Fatalf("Embedding.Model = %q, want project-model", cfg.Embedding.Model)
+	if cfg.LSP.Java.Timeout != "90s" {
+		t.Fatalf("LSP.Java.Timeout = %q, want 90s", cfg.LSP.Java.Timeout)
 	}
-	if cfg.Embedding.OllamaHost != "http://127.0.0.1:11434" {
-		t.Fatalf("Embedding.OllamaHost = %q, want default", cfg.Embedding.OllamaHost)
+	if cfg.LSP.Daemon.IdleTimeout != "10m" {
+		t.Fatalf("LSP.Daemon.IdleTimeout = %q, want default", cfg.LSP.Daemon.IdleTimeout)
 	}
-	if cfg.Embedding.MaxInputChars != 0 {
-		t.Fatalf("Embedding.MaxInputChars = %d, want default 0", cfg.Embedding.MaxInputChars)
+	if cfg.Index.WarmLSP {
+		t.Fatal("Index.WarmLSP = true, want default false")
 	}
 }
 
@@ -399,57 +315,139 @@ gradle_java_home = "/opt/jdks/jdk-17"
 	}
 }
 
-func TestLoadConfig_MaxInputCharsEnvParsing(t *testing.T) {
-	t.Run("valid integer", func(t *testing.T) {
-		_ = setHomeDir(t)
-		projectDir := t.TempDir()
-		clearConfigEnv(t)
+const retiredNote = "is no longer used and is ignored"
 
-		writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
+func TestLoadConfig_RetiredKeysInFileWarnWhenSet(t *testing.T) {
+	homeDir := setHomeDir(t)
+	projectDir := t.TempDir()
+	clearConfigEnv(t)
+
+	writeFile(t, filepath.Join(homeDir, ".codesight", "config.toml"), `
 [embedding]
-max_input_chars = 1024
+model = "user-model"
+max_input_chars = 2048
+
+[db]
+address = "user:19530"
 `)
-		t.Setenv("CODESIGHT_OLLAMA_MAX_INPUT_CHARS", "2048")
+	writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
+[db]
+collection_name = "project-shared"
+type = "milvus"
+token = ""
 
-		cfg, err := LoadConfig(projectDir)
-		if err != nil {
-			t.Fatalf("LoadConfig returned error: %v", err)
-		}
-		if cfg.Embedding.MaxInputChars != 2048 {
-			t.Fatalf("Embedding.MaxInputChars = %d, want env value 2048", cfg.Embedding.MaxInputChars)
-		}
-		if cfg.Provenance[keyEmbeddingMaxInput] != "CODESIGHT_OLLAMA_MAX_INPUT_CHARS" {
-			t.Fatalf("Provenance[%q] = %q, want CODESIGHT_OLLAMA_MAX_INPUT_CHARS", keyEmbeddingMaxInput, cfg.Provenance[keyEmbeddingMaxInput])
-		}
-	})
-
-	t.Run("invalid integer keeps previous", func(t *testing.T) {
-		_ = setHomeDir(t)
-		projectDir := t.TempDir()
-		clearConfigEnv(t)
-
-		writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
 [embedding]
-max_input_chars = 1024
+ollama_host = "http://localhost:9999"
 `)
-		t.Setenv("CODESIGHT_OLLAMA_MAX_INPUT_CHARS", "not-an-int")
 
-		warnings := captureWarnings(t)
+	warnings := captureWarnings(t)
 
-		cfg, err := LoadConfig(projectDir)
-		if err != nil {
-			t.Fatalf("LoadConfig returned error: %v", err)
-		}
-		if cfg.Embedding.MaxInputChars != 1024 {
-			t.Fatalf("Embedding.MaxInputChars = %d, want preserved value 1024", cfg.Embedding.MaxInputChars)
-		}
-		if cfg.Provenance[keyEmbeddingMaxInput] != projectConfigSource {
-			t.Fatalf("Provenance[%q] = %q, want %q", keyEmbeddingMaxInput, cfg.Provenance[keyEmbeddingMaxInput], projectConfigSource)
-		}
-		if !strings.Contains(warnings.String(), "invalid CODESIGHT_OLLAMA_MAX_INPUT_CHARS value") {
-			t.Fatalf("warnings = %q, want invalid max input chars warning", warnings.String())
-		}
-	})
+	cfg, err := LoadConfig(projectDir)
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	expectDefaults(t, cfg)
+
+	// One line per key, user file before project file, keys in fixed order
+	// within a file, whatever their order in the file.
+	want := strings.Join([]string{
+		`warning: config key "db.address" in ~/.codesight/config.toml ` + retiredNote + ` (Milvus and Ollama support was removed)`,
+		`warning: config key "embedding.model" in ~/.codesight/config.toml ` + retiredNote + ` (Milvus and Ollama support was removed)`,
+		`warning: config key "embedding.max_input_chars" in ~/.codesight/config.toml ` + retiredNote + ` (Milvus and Ollama support was removed)`,
+		`warning: config key "db.type" in .codesight/config.toml ` + retiredNote + ` (Milvus and Ollama support was removed)`,
+		`warning: config key "db.token" in .codesight/config.toml ` + retiredNote + ` (Milvus and Ollama support was removed)`,
+		`warning: config key "db.collection_name" in .codesight/config.toml ` + retiredNote + ` (Milvus and Ollama support was removed)`,
+		`warning: config key "embedding.ollama_host" in .codesight/config.toml ` + retiredNote + ` (Milvus and Ollama support was removed)`,
+	}, "\n") + "\n"
+	if got := warnings.String(); got != want {
+		t.Fatalf("warnings:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestLoadConfig_RetiredEnvWarnWhenSet(t *testing.T) {
+	_ = setHomeDir(t)
+	projectDir := t.TempDir()
+	clearConfigEnv(t)
+
+	t.Setenv("CODESIGHT_EMBEDDING_MODEL", "env-model")
+	t.Setenv("CODESIGHT_DB_ADDRESS", "env:19530")
+	t.Setenv("CODESIGHT_OLLAMA_MAX_INPUT_CHARS", "not-an-int")
+	t.Setenv("CODESIGHT_DB_TOKEN", "")
+
+	warnings := captureWarnings(t)
+
+	cfg, err := LoadConfig(projectDir)
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	expectDefaults(t, cfg)
+
+	want := strings.Join([]string{
+		"warning: environment variable CODESIGHT_DB_ADDRESS " + retiredNote + " (Milvus and Ollama support was removed)",
+		"warning: environment variable CODESIGHT_DB_TOKEN " + retiredNote + " (Milvus and Ollama support was removed)",
+		"warning: environment variable CODESIGHT_EMBEDDING_MODEL " + retiredNote + " (Milvus and Ollama support was removed)",
+		"warning: environment variable CODESIGHT_OLLAMA_MAX_INPUT_CHARS " + retiredNote + " (Milvus and Ollama support was removed)",
+	}, "\n") + "\n"
+	if got := warnings.String(); got != want {
+		t.Fatalf("warnings:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestLoadConfig_RetiredSettingsSilentWhenUnset(t *testing.T) {
+	homeDir := setHomeDir(t)
+	projectDir := t.TempDir()
+	clearConfigEnv(t)
+
+	writeFile(t, filepath.Join(homeDir, ".codesight", "config.toml"), `
+[lsp.java]
+timeout = "90s"
+`)
+	writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
+[index]
+warm_lsp = true
+`)
+
+	warnings := captureWarnings(t)
+
+	if _, err := LoadConfig(projectDir); err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	if got := warnings.String(); got != "" {
+		t.Fatalf("warnings = %q, want none", got)
+	}
+}
+
+// A retired key is ignored whatever its value type, and never reported as an
+// unknown key besides the retired-setting warning.
+func TestLoadConfig_RetiredKeysAreIgnored(t *testing.T) {
+	_ = setHomeDir(t)
+	projectDir := t.TempDir()
+	clearConfigEnv(t)
+
+	writeFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
+[db]
+type = 7
+
+[embedding]
+max_input_chars = "many"
+`)
+	t.Setenv("CODESIGHT_OLLAMA_MAX_INPUT_CHARS", "-5")
+
+	warnings := captureWarnings(t)
+
+	cfg, err := LoadConfig(projectDir)
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	expectDefaults(t, cfg)
+
+	text := warnings.String()
+	if strings.Contains(text, "unknown") {
+		t.Fatalf("warnings = %q, want no unknown-key warning for retired keys", text)
+	}
+	if strings.Count(text, retiredNote) != 3 {
+		t.Fatalf("warnings = %q, want 3 retired-setting warnings", text)
+	}
 }
 
 func TestLoadConfig_UnknownKeysWarning(t *testing.T) {
@@ -463,6 +461,9 @@ foo = "bar"
 
 [embedding]
 mystery = 1
+
+[lsp.go]
+mystery = 2
 `)
 
 	warnings := captureWarnings(t)
@@ -472,14 +473,15 @@ mystery = 1
 		t.Fatalf("LoadConfig returned error: %v", err)
 	}
 
-	if cfg.Embedding.Model != "bge-m3" {
-		t.Fatalf("Embedding.Model = %q, want default", cfg.Embedding.Model)
-	}
+	expectDefaults(t, cfg)
 	warningText := warnings.String()
 	if !strings.Contains(warningText, `unknown top-level section "unknown_section"`) {
 		t.Fatalf("warnings = %q, want unknown top-level section warning", warningText)
 	}
 	if !strings.Contains(warningText, `unknown config key "embedding.mystery"`) {
+		t.Fatalf("warnings = %q, want unknown key warning", warningText)
+	}
+	if !strings.Contains(warningText, `unknown config key "lsp.go.mystery"`) {
 		t.Fatalf("warnings = %q, want unknown key warning", warningText)
 	}
 }
@@ -722,12 +724,6 @@ func expectDefaults(t *testing.T, cfg *Config) {
 	t.Helper()
 	defaults := Defaults()
 
-	if cfg.DB != defaults.DB {
-		t.Fatalf("DB = %#v, want %#v", cfg.DB, defaults.DB)
-	}
-	if cfg.Embedding != defaults.Embedding {
-		t.Fatalf("Embedding = %#v, want %#v", cfg.Embedding, defaults.Embedding)
-	}
 	if cfg.StateDir != defaults.StateDir {
 		t.Fatalf("StateDir = %q, want %q", cfg.StateDir, defaults.StateDir)
 	}
@@ -758,18 +754,14 @@ func clearConfigEnv(t *testing.T) {
 	t.Helper()
 
 	envKeys := []string{
-		envDBType,
-		envDBAddress,
-		envDBToken,
-		envDBCollectionName,
-		envOllamaHost,
-		envEmbeddingModel,
-		envMaxInputChars,
 		envStateDir,
 		envGradleJavaHome,
 		envLSPJavaRuntimeHome,
 		envLSPDaemonTimeout,
 		envProjectRoot,
+	}
+	for _, setting := range retiredSettings {
+		envKeys = append(envKeys, setting.env)
 	}
 
 	previousValues := map[string]*string{}

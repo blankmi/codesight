@@ -18,17 +18,35 @@ func TestInit_CreatesConfigAndGitignore(t *testing.T) {
 
 	configPath := filepath.Join(target, ".codesight", "config.toml")
 	configContent := readTestFile(t, configPath)
-	if !strings.Contains(configContent, "[embedding]") {
-		t.Fatalf("config missing [embedding] section:\n%s", configContent)
-	}
-	if !strings.Contains(configContent, `model = "bge-m3"`) {
-		t.Fatalf("config missing default embedding model:\n%s", configContent)
+	if !strings.Contains(configContent, "project_root") {
+		t.Fatalf("config missing project_root hint:\n%s", configContent)
 	}
 
 	gitignorePath := filepath.Join(target, ".codesight", ".gitignore")
 	gitignoreContent := readTestFile(t, gitignorePath)
 	if gitignoreContent != "lsp/\n" {
 		t.Fatalf(".gitignore content = %q, want %q", gitignoreContent, "lsp/\n")
+	}
+}
+
+// The retired Milvus/Ollama settings are not written, whatever the project
+// type, so a fresh config never triggers a retired-setting warning.
+func TestInit_DoesNotWriteRetiredSettings(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	target := t.TempDir()
+	writeTestFile(t, filepath.Join(target, "go.mod"), "module example.com/test\n")
+	writeTestFile(t, filepath.Join(target, "build.gradle"), "plugins {}\n")
+
+	_, _, err := executeRootCommand(t, "init", target)
+	if err != nil {
+		t.Fatalf("init command returned error: %v", err)
+	}
+
+	configContent := readTestFile(t, filepath.Join(target, ".codesight", "config.toml"))
+	for _, retired := range []string{"[db]", "[embedding]", "db.", "embedding", "milvus", "ollama", "bge-m3"} {
+		if strings.Contains(strings.ToLower(configContent), retired) {
+			t.Fatalf("config contains retired setting %q:\n%s", retired, configContent)
+		}
 	}
 }
 
@@ -169,7 +187,7 @@ func TestInit_TargetPathIgnoresMalformedWorkingDirConfig(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 
 	workingDir := t.TempDir()
-	writeTestFile(t, filepath.Join(workingDir, ".codesight", "config.toml"), "[embedding\nmodel = \"broken\"\n")
+	writeTestFile(t, filepath.Join(workingDir, ".codesight", "config.toml"), "[lsp.go\nbuild_flags = []\n")
 
 	target := t.TempDir()
 

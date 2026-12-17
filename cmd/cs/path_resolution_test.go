@@ -152,8 +152,8 @@ func TestConfigCommandNestedPathUsesNearestProjectConfig(t *testing.T) {
 
 	repoRoot, nestedDir, resolvedRepoRoot, _ := createNestedProject(t)
 	writeTestFile(t, filepath.Join(repoRoot, ".codesight", "config.toml"), `
-[embedding]
-model = "project-model"
+[lsp.java]
+timeout = "90s"
 `)
 	setWorkingDirectory(t, t.TempDir())
 
@@ -163,8 +163,8 @@ model = "project-model"
 	}
 
 	entries := parseConfigOutput(t, stdout)
-	if got := entries["embedding.model"]; got.Value != "project-model" || got.Source != ".codesight/config.toml" {
-		t.Fatalf("embedding.model = %#v, want value project-model with source .codesight/config.toml", got)
+	if got := entries["lsp.java.timeout"]; got.Value != "90s" || got.Source != ".codesight/config.toml" {
+		t.Fatalf("lsp.java.timeout = %#v, want value 90s with source .codesight/config.toml", got)
 	}
 	if got := entries["project_root"]; got.Value != resolvedRepoRoot || got.Source != "default" {
 		t.Fatalf("project_root = %#v, want value %q with source default", got, resolvedRepoRoot)

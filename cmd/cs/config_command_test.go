@@ -24,13 +24,6 @@ func TestConfig_DefaultsOnly(t *testing.T) {
 
 	entries := parseConfigOutput(t, stdout)
 	want := map[string]configOutputEntry{
-		"db.address":                 {Value: "localhost:19530", Source: "default"},
-		"db.collection_name":         {Value: "", Source: "default"},
-		"db.token":                   {Value: "", Source: "default"},
-		"db.type":                    {Value: "milvus", Source: "default"},
-		"embedding.max_input_chars":  {Value: "0", Source: "default"},
-		"embedding.model":            {Value: "bge-m3", Source: "default"},
-		"embedding.ollama_host":      {Value: "http://127.0.0.1:11434", Source: "default"},
 		"index.warm_lsp":             {Value: "false", Source: "default"},
 		"lsp.daemon.idle_timeout":    {Value: "10m", Source: "default"},
 		"lsp.go.build_flags":         {Value: "", Source: "default"},
@@ -64,11 +57,8 @@ func TestConfig_WithProjectConfig(t *testing.T) {
 
 	projectDir := t.TempDir()
 	writeTestFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
-[db]
-collection_name = "shared_collection"
-
-[embedding]
-model = "project-model"
+[lsp.java]
+timeout = "90s"
 
 [lsp.daemon]
 idle_timeout = "25s"
@@ -80,25 +70,20 @@ idle_timeout = "25s"
 	}
 
 	entries := parseConfigOutput(t, stdout)
-	if got := entries["db.collection_name"]; got.Value != "shared_collection" || got.Source != ".codesight/config.toml" {
-		t.Fatalf("db.collection_name = %#v, want value shared_collection with source .codesight/config.toml", got)
-	}
-	if got := entries["embedding.model"]; got.Value != "project-model" || got.Source != ".codesight/config.toml" {
-		t.Fatalf("embedding.model = %#v, want value project-model with source .codesight/config.toml", got)
+	if got := entries["lsp.java.timeout"]; got.Value != "90s" || got.Source != ".codesight/config.toml" {
+		t.Fatalf("lsp.java.timeout = %#v, want value 90s with source .codesight/config.toml", got)
 	}
 	if got := entries["lsp.daemon.idle_timeout"]; got.Value != "25s" || got.Source != ".codesight/config.toml" {
 		t.Fatalf("lsp.daemon.idle_timeout = %#v, want value 25s with source .codesight/config.toml", got)
 	}
-	if got := entries["db.type"]; got.Source != "default" {
-		t.Fatalf("db.type source = %q, want default", got.Source)
+	if got := entries["lsp.go.build_flags"]; got.Source != "default" {
+		t.Fatalf("lsp.go.build_flags source = %q, want default", got.Source)
 	}
 }
 
 func TestConfig_WithEnvOverride(t *testing.T) {
 	setTestHome(t)
 	clearTestEnv(t)
-	t.Setenv("CODESIGHT_DB_COLLECTION_NAME", "env-shared")
-	t.Setenv("CODESIGHT_EMBEDDING_MODEL", "env-model")
 	t.Setenv("CODESIGHT_LSP_JAVA_RUNTIME_HOME", "/opt/jdks/jdk-21")
 	t.Setenv("CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT", "40s")
 
@@ -110,17 +95,45 @@ func TestConfig_WithEnvOverride(t *testing.T) {
 	}
 
 	entries := parseConfigOutput(t, stdout)
-	if got := entries["db.collection_name"]; got.Value != "env-shared" || got.Source != "CODESIGHT_DB_COLLECTION_NAME" {
-		t.Fatalf("db.collection_name = %#v, want value env-shared with source CODESIGHT_DB_COLLECTION_NAME", got)
-	}
-	if got := entries["embedding.model"]; got.Value != "env-model" || got.Source != "CODESIGHT_EMBEDDING_MODEL" {
-		t.Fatalf("embedding.model = %#v, want value env-model with source CODESIGHT_EMBEDDING_MODEL", got)
-	}
 	if got := entries["lsp.daemon.idle_timeout"]; got.Value != "40s" || got.Source != "CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT" {
 		t.Fatalf("lsp.daemon.idle_timeout = %#v, want value 40s with source CODESIGHT_LSP_DAEMON_IDLE_TIMEOUT", got)
 	}
 	if got := entries["lsp.java.runtime_java_home"]; got.Value != "/opt/jdks/jdk-21" || got.Source != "CODESIGHT_LSP_JAVA_RUNTIME_HOME" {
 		t.Fatalf("lsp.java.runtime_java_home = %#v, want value /opt/jdks/jdk-21 with source CODESIGHT_LSP_JAVA_RUNTIME_HOME", got)
+	}
+}
+
+// The retired Milvus/Ollama settings are ignored: they are not listed, whether
+// they come from the defaults, a config file or the environment.
+func TestConfig_RetiredSettingsAreNotListed(t *testing.T) {
+	setTestHome(t)
+	clearTestEnv(t)
+	t.Setenv("CODESIGHT_DB_ADDRESS", "milvus.example.com:19530")
+	t.Setenv("CODESIGHT_EMBEDDING_MODEL", "env-model")
+
+	projectDir := t.TempDir()
+	writeTestFile(t, filepath.Join(projectDir, ".codesight", "config.toml"), `
+[db]
+collection_name = "shared_collection"
+
+[embedding]
+model = "project-model"
+`)
+
+	stdout, _, err := executeRootCommand(t, "config", projectDir)
+	if err != nil {
+		t.Fatalf("config command returned error: %v", err)
+	}
+
+	for key := range parseConfigOutput(t, stdout) {
+		if strings.HasPrefix(key, "db.") || strings.HasPrefix(key, "embedding.") {
+			t.Fatalf("retired key %q is listed:\n%s", key, stdout)
+		}
+	}
+	for _, retired := range []string{"milvus.example.com", "env-model", "shared_collection", "project-model"} {
+		if strings.Contains(stdout, retired) {
+			t.Fatalf("retired setting value %q appears in output:\n%s", retired, stdout)
+		}
 	}
 }
 
@@ -174,9 +187,6 @@ build_flags = ["-tags=integration", "-mod=mod"]
 	}
 
 	entries := parseConfigOutput(t, stdout)
-	if got := entries["db.token"]; got.Value != "" {
-		t.Fatalf("db.token value = %q, want empty string", got.Value)
-	}
 	if got := entries["lsp.go.build_flags"]; got.Value != "-tags=integration,-mod=mod" {
 		t.Fatalf("lsp.go.build_flags value = %q, want %q", got.Value, "-tags=integration,-mod=mod")
 	}

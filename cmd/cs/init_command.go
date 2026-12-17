@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	configpkg "codesight/pkg/config"
 	"github.com/spf13/cobra"
 )
 
@@ -122,18 +121,12 @@ func fileExists(path string) (bool, error) {
 }
 
 func renderInitConfigTemplate(detected projectTypeDetection) string {
-	defaultModel := configpkg.Defaults().Embedding.Model
-
 	var b strings.Builder
 	b.WriteString("# Codesight project configuration.\n")
 	b.WriteString("# Environment variables (CODESIGHT_*) override these values.\n\n")
 
 	b.WriteString("# Project root relative to this directory (default: parent of .codesight/).\n")
-	b.WriteString("# project_root = \"..\"\n\n")
-
-	b.WriteString("[embedding]\n")
-	b.WriteString("# Embedding model used for semantic indexing and search.\n")
-	fmt.Fprintf(&b, "model = %q\n", defaultModel)
+	b.WriteString("# project_root = \"..\"\n")
 
 	if detected.java {
 		b.WriteString("\n[lsp.java]\n")

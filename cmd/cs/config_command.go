@@ -51,13 +51,6 @@ func buildConfigDisplayEntries(cfg *configpkg.Config, workspaceRoot string) []co
 	}
 
 	entries := []configDisplayEntry{
-		{Key: "db.address", Value: cfg.DB.Address, Source: configValueSource(cfg, "db.address")},
-		{Key: "db.collection_name", Value: cfg.DB.CollectionName, Source: configValueSource(cfg, "db.collection_name")},
-		{Key: "db.token", Value: cfg.DB.Token, Source: configValueSource(cfg, "db.token")},
-		{Key: "db.type", Value: cfg.DB.Type, Source: configValueSource(cfg, "db.type")},
-		{Key: "embedding.max_input_chars", Value: strconv.Itoa(cfg.Embedding.MaxInputChars), Source: configValueSource(cfg, "embedding.max_input_chars")},
-		{Key: "embedding.model", Value: cfg.Embedding.Model, Source: configValueSource(cfg, "embedding.model")},
-		{Key: "embedding.ollama_host", Value: cfg.Embedding.OllamaHost, Source: configValueSource(cfg, "embedding.ollama_host")},
 		{Key: "index.warm_lsp", Value: strconv.FormatBool(cfg.Index.WarmLSP), Source: configValueSource(cfg, "index.warm_lsp")},
 		{Key: "lsp.daemon.idle_timeout", Value: cfg.LSP.Daemon.IdleTimeout, Source: configValueSource(cfg, "lsp.daemon.idle_timeout")},
 		{Key: "lsp.go.build_flags", Value: strings.Join(cfg.LSP.Go.BuildFlags, ","), Source: configValueSource(cfg, "lsp.go.build_flags")},

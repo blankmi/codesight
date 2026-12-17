@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,13 +19,6 @@ const (
 )
 
 const (
-	envDBType                = "CODESIGHT_DB_TYPE"
-	envDBAddress             = "CODESIGHT_DB_ADDRESS"
-	envDBToken               = "CODESIGHT_DB_TOKEN"
-	envDBCollectionName      = "CODESIGHT_DB_COLLECTION_NAME"
-	envOllamaHost            = "CODESIGHT_OLLAMA_HOST"
-	envEmbeddingModel        = "CODESIGHT_EMBEDDING_MODEL"
-	envMaxInputChars         = "CODESIGHT_OLLAMA_MAX_INPUT_CHARS"
 	envStateDir              = "CODESIGHT_STATE_DIR"
 	envGradleJavaHome        = "CODESIGHT_GRADLE_JAVA_HOME"
 	envLSPJavaRuntimeHome    = "CODESIGHT_LSP_JAVA_RUNTIME_HOME"
@@ -35,20 +27,9 @@ const (
 	envProjectRoot           = "CODESIGHT_PROJECT_ROOT"
 	defaultJavaTimeout       = "60s"
 	defaultDaemonTimeout     = "10m"
-	defaultDBType            = "milvus"
-	defaultDBAddress         = "localhost:19530"
-	defaultOllamaHost        = "http://127.0.0.1:11434"
-	defaultEmbeddingModel    = "bge-m3"
 )
 
 const (
-	keyDBType                = "db.type"
-	keyDBAddress             = "db.address"
-	keyDBToken               = "db.token"
-	keyDBCollectionName      = "db.collection_name"
-	keyEmbeddingOllama       = "embedding.ollama_host"
-	keyEmbeddingModel        = "embedding.model"
-	keyEmbeddingMaxInput     = "embedding.max_input_chars"
 	keyStateDir              = "state_dir"
 	keyLSPJavaGradleHome     = "lsp.java.gradle_java_home"
 	keyLSPJavaRuntimeHome    = "lsp.java.runtime_java_home"
@@ -64,28 +45,30 @@ const (
 
 var warningWriter io.Writer = os.Stderr
 
+// retiredSettings are the configuration keys and environment variables of the
+// removed Milvus/Ollama search backend, in the order their warnings are
+// printed. They no longer have any effect; setting one explicitly produces a
+// warning, leaving them unset is silent.
+var retiredSettings = []struct {
+	key string
+	env string
+}{
+	{key: "db.type", env: "CODESIGHT_DB_TYPE"},
+	{key: "db.address", env: "CODESIGHT_DB_ADDRESS"},
+	{key: "db.token", env: "CODESIGHT_DB_TOKEN"},
+	{key: "db.collection_name", env: "CODESIGHT_DB_COLLECTION_NAME"},
+	{key: "embedding.ollama_host", env: "CODESIGHT_OLLAMA_HOST"},
+	{key: "embedding.model", env: "CODESIGHT_EMBEDDING_MODEL"},
+	{key: "embedding.max_input_chars", env: "CODESIGHT_OLLAMA_MAX_INPUT_CHARS"},
+}
+
 type Config struct {
-	DB          DBConfig          `toml:"db"`
-	Embedding   EmbeddingConfig   `toml:"embedding"`
 	StateDir    string            `toml:"state_dir"`
 	LSP         LSPConfig         `toml:"lsp"`
 	Index       IndexConfig       `toml:"index"`
 	ProjectRoot string            `toml:"project_root"`
 	ConfigDir   string            `toml:"-"`
 	Provenance  map[string]string `toml:"-"`
-}
-
-type DBConfig struct {
-	Type           string `toml:"type"`
-	Address        string `toml:"address"`
-	Token          string `toml:"token"`
-	CollectionName string `toml:"collection_name"`
-}
-
-type EmbeddingConfig struct {
-	OllamaHost    string `toml:"ollama_host"`
-	Model         string `toml:"model"`
-	MaxInputChars int    `toml:"max_input_chars"`
 }
 
 type LSPConfig struct {
@@ -119,25 +102,10 @@ type IndexConfig struct {
 }
 
 type layerConfig struct {
-	DB          layerDBConfig        `toml:"db"`
-	Embedding   layerEmbeddingConfig `toml:"embedding"`
-	StateDir    *string              `toml:"state_dir"`
-	LSP         layerLSPConfig       `toml:"lsp"`
-	Index       layerIndexConfig     `toml:"index"`
-	ProjectRoot *string              `toml:"project_root"`
-}
-
-type layerDBConfig struct {
-	Type           *string `toml:"type"`
-	Address        *string `toml:"address"`
-	Token          *string `toml:"token"`
-	CollectionName *string `toml:"collection_name"`
-}
-
-type layerEmbeddingConfig struct {
-	OllamaHost    *string `toml:"ollama_host"`
-	Model         *string `toml:"model"`
-	MaxInputChars *int    `toml:"max_input_chars"`
+	StateDir    *string          `toml:"state_dir"`
+	LSP         layerLSPConfig   `toml:"lsp"`
+	Index       layerIndexConfig `toml:"index"`
+	ProjectRoot *string          `toml:"project_root"`
 }
 
 type layerLSPConfig struct {
@@ -169,17 +137,6 @@ type layerIndexConfig struct {
 
 func Defaults() *Config {
 	cfg := &Config{
-		DB: DBConfig{
-			Type:           defaultDBType,
-			Address:        defaultDBAddress,
-			Token:          "",
-			CollectionName: "",
-		},
-		Embedding: EmbeddingConfig{
-			OllamaHost:    defaultOllamaHost,
-			Model:         defaultEmbeddingModel,
-			MaxInputChars: 0,
-		},
 		StateDir: "",
 		LSP: LSPConfig{
 			Java: JavaLSPConfig{
@@ -361,6 +318,7 @@ func applyConfigFile(cfg *Config, path string, source string) error {
 		return fmt.Errorf("parse %s: %w", source, err)
 	}
 
+	warnRetiredKeys(metadata, source)
 	warnUnknownKeys(metadata, source)
 
 	if err := mergeLayer(cfg, layer, source); err != nil {
@@ -368,6 +326,26 @@ func applyConfigFile(cfg *Config, path string, source string) error {
 	}
 
 	return nil
+}
+
+// warnRetiredKeys reports each retired key that the file sets explicitly. The
+// keys are otherwise ignored: they are not decoded into the configuration.
+func warnRetiredKeys(metadata toml.MetaData, source string) {
+	for _, setting := range retiredSettings {
+		if metadata.IsDefined(strings.Split(setting.key, ".")...) {
+			warnf("warning: config key %q in %s is no longer used and is ignored (Milvus and Ollama support was removed)\n", setting.key, source)
+		}
+	}
+}
+
+// warnRetiredEnv reports each retired environment variable that is set, even
+// to an empty value.
+func warnRetiredEnv() {
+	for _, setting := range retiredSettings {
+		if _, ok := os.LookupEnv(setting.env); ok {
+			warnf("warning: environment variable %s is no longer used and is ignored (Milvus and Ollama support was removed)\n", setting.env)
+		}
+	}
 }
 
 func warnUnknownKeys(metadata toml.MetaData, source string) {
@@ -386,6 +364,9 @@ func warnUnknownKeys(metadata toml.MetaData, source string) {
 	for _, key := range metadata.Undecoded() {
 		parts := append([]string(nil), key...)
 		if len(parts) == 0 {
+			continue
+		}
+		if isRetiredKey(strings.Join(parts, "."), metadata.Type(parts...) == "Hash") {
 			continue
 		}
 
@@ -407,37 +388,19 @@ func warnUnknownKeys(metadata toml.MetaData, source string) {
 	}
 }
 
+// isRetiredKey reports whether an undecoded key is a retired key, or a table
+// that holds retired keys (the "db" and "embedding" sections); those are
+// handled by warnRetiredKeys, not reported as unknown.
+func isRetiredKey(dotted string, isTable bool) bool {
+	for _, setting := range retiredSettings {
+		if setting.key == dotted || (isTable && strings.HasPrefix(setting.key, dotted+".")) {
+			return true
+		}
+	}
+	return false
+}
+
 func mergeLayer(cfg *Config, layer layerConfig, source string) error {
-	if layer.DB.Type != nil {
-		cfg.DB.Type = *layer.DB.Type
-		cfg.Provenance[keyDBType] = source
-	}
-	if layer.DB.Address != nil {
-		cfg.DB.Address = *layer.DB.Address
-		cfg.Provenance[keyDBAddress] = source
-	}
-	if layer.DB.Token != nil {
-		cfg.DB.Token = *layer.DB.Token
-		cfg.Provenance[keyDBToken] = source
-	}
-	if layer.DB.CollectionName != nil {
-		cfg.DB.CollectionName = *layer.DB.CollectionName
-		cfg.Provenance[keyDBCollectionName] = source
-	}
-
-	if layer.Embedding.OllamaHost != nil {
-		cfg.Embedding.OllamaHost = *layer.Embedding.OllamaHost
-		cfg.Provenance[keyEmbeddingOllama] = source
-	}
-	if layer.Embedding.Model != nil {
-		cfg.Embedding.Model = *layer.Embedding.Model
-		cfg.Provenance[keyEmbeddingModel] = source
-	}
-	if layer.Embedding.MaxInputChars != nil {
-		cfg.Embedding.MaxInputChars = *layer.Embedding.MaxInputChars
-		cfg.Provenance[keyEmbeddingMaxInput] = source
-	}
-
 	if layer.StateDir != nil {
 		cfg.StateDir = *layer.StateDir
 		cfg.Provenance[keyStateDir] = source
@@ -500,43 +463,7 @@ func mergeLayer(cfg *Config, layer layerConfig, source string) error {
 }
 
 func applyEnv(cfg *Config) error {
-	if value, ok := os.LookupEnv(envDBType); ok && value != "" {
-		cfg.DB.Type = value
-		cfg.Provenance[keyDBType] = envDBType
-	}
-	if value, ok := os.LookupEnv(envDBAddress); ok && value != "" {
-		cfg.DB.Address = value
-		cfg.Provenance[keyDBAddress] = envDBAddress
-	}
-	if value, ok := os.LookupEnv(envDBToken); ok {
-		cfg.DB.Token = value
-		cfg.Provenance[keyDBToken] = envDBToken
-	}
-	if value, ok := os.LookupEnv(envDBCollectionName); ok {
-		cfg.DB.CollectionName = value
-		cfg.Provenance[keyDBCollectionName] = envDBCollectionName
-	}
-
-	if value, ok := os.LookupEnv(envOllamaHost); ok && value != "" {
-		cfg.Embedding.OllamaHost = value
-		cfg.Provenance[keyEmbeddingOllama] = envOllamaHost
-	}
-	if value, ok := os.LookupEnv(envEmbeddingModel); ok && value != "" {
-		cfg.Embedding.Model = value
-		cfg.Provenance[keyEmbeddingModel] = envEmbeddingModel
-	}
-	if raw, ok := os.LookupEnv(envMaxInputChars); ok {
-		trimmed := strings.TrimSpace(raw)
-		if trimmed != "" {
-			parsed, err := strconv.Atoi(trimmed)
-			if err != nil || parsed < 0 {
-				warnf("warning: invalid %s value %q; keeping previous value\n", envMaxInputChars, raw)
-			} else {
-				cfg.Embedding.MaxInputChars = parsed
-				cfg.Provenance[keyEmbeddingMaxInput] = envMaxInputChars
-			}
-		}
-	}
+	warnRetiredEnv()
 
 	if value, ok := os.LookupEnv(envStateDir); ok {
 		cfg.StateDir = value
@@ -591,13 +518,6 @@ func cloneStrings(values []string) []string {
 
 func allConfigKeys() []string {
 	return []string{
-		keyDBType,
-		keyDBAddress,
-		keyDBToken,
-		keyDBCollectionName,
-		keyEmbeddingOllama,
-		keyEmbeddingModel,
-		keyEmbeddingMaxInput,
 		keyStateDir,
 		keyLSPJavaGradleHome,
 		keyLSPJavaRuntimeHome,

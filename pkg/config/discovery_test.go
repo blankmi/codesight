@@ -112,8 +112,8 @@ func TestLoadConfig_FindsNearestAncestorProjectConfig(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/main\n")
 	writeFile(t, filepath.Join(repo, ".codesight", "config.toml"), `
-[embedding]
-model = "project-model"
+[lsp.java]
+timeout = "90s"
 `)
 
 	cfg, err := LoadConfig(nested)
@@ -125,11 +125,11 @@ model = "project-model"
 	if cfg.ConfigDir != wantConfigDir {
 		t.Fatalf("ConfigDir = %q, want %q", cfg.ConfigDir, wantConfigDir)
 	}
-	if cfg.Embedding.Model != "project-model" {
-		t.Fatalf("Embedding.Model = %q, want %q", cfg.Embedding.Model, "project-model")
+	if cfg.LSP.Java.Timeout != "90s" {
+		t.Fatalf("LSP.Java.Timeout = %q, want %q", cfg.LSP.Java.Timeout, "90s")
 	}
-	if cfg.Provenance[keyEmbeddingModel] != projectConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyEmbeddingModel, cfg.Provenance[keyEmbeddingModel], projectConfigSource)
+	if cfg.Provenance[keyLSPJavaTimeout] != projectConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPJavaTimeout, cfg.Provenance[keyLSPJavaTimeout], projectConfigSource)
 	}
 }
 
@@ -138,8 +138,8 @@ func TestLoadConfig_DoesNotTreatUserConfigAsProjectConfig(t *testing.T) {
 	clearConfigEnv(t)
 
 	writeFile(t, filepath.Join(home, ".codesight", "config.toml"), `
-[embedding]
-model = "user-model"
+[lsp.java]
+timeout = "75s"
 `)
 
 	projectDir := filepath.Join(home, "workspace", "repo", "pkg", "service")
@@ -154,11 +154,11 @@ model = "user-model"
 	if cfg.ConfigDir != "" {
 		t.Fatalf("ConfigDir = %q, want empty when only user config exists", cfg.ConfigDir)
 	}
-	if cfg.Embedding.Model != "user-model" {
-		t.Fatalf("Embedding.Model = %q, want %q", cfg.Embedding.Model, "user-model")
+	if cfg.LSP.Java.Timeout != "75s" {
+		t.Fatalf("LSP.Java.Timeout = %q, want %q", cfg.LSP.Java.Timeout, "75s")
 	}
-	if cfg.Provenance[keyEmbeddingModel] != userConfigSource {
-		t.Fatalf("Provenance[%q] = %q, want %q", keyEmbeddingModel, cfg.Provenance[keyEmbeddingModel], userConfigSource)
+	if cfg.Provenance[keyLSPJavaTimeout] != userConfigSource {
+		t.Fatalf("Provenance[%q] = %q, want %q", keyLSPJavaTimeout, cfg.Provenance[keyLSPJavaTimeout], userConfigSource)
 	}
 }
 
