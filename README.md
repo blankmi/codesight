@@ -417,7 +417,7 @@ Agents generally need shell permission to run `cs`.
 
 **Codex**: add a project or user `prefix_rule` for `["cs"]`.
 
-**Antigravity CLI (`agy`)**: the Antigravity customization docs (`hooks.md`, "PreToolUse Contract") document no allowlist file; the documented mechanism is a `PreToolUse` hook in `.agents/hooks.json` with `"matcher": "run_command"`, whose script reads `toolCall.args.CommandLine` on stdin and prints `{"decision": "allow"}` for `cs` commands. Check the command strictly: a bare prefix test would also allow `cs; other-command`.
+**Antigravity CLI (`agy`)**: Antigravity documents no command allowlist, so `cs` commands are approved through its normal permission prompts.
 
 `cs search` needs no network. It writes its index under `CODESIGHT_STATE_DIR` (default `~/.codesight`), so a sandbox must allow writes there.
 
