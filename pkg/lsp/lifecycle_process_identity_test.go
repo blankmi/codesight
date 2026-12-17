@@ -21,9 +21,7 @@ func TestLifecycleEnsureBackfillsLegacyProcessStartID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Ensure returned error: %v", err)
 	}
-	t.Cleanup(func() {
-		_ = lifecycle.Stop(workspace, "go")
-	})
+	reapDaemonProcessGroup(t, lifecycle, workspace, lease.PID)
 
 	statePath, err := lifecycle.statePathForKey(lease.StateKey)
 	if err != nil {
@@ -180,6 +178,30 @@ func TestLifecycleStopDoesNotKillMismatchedStrongIdentityProcess(t *testing.T) {
 	if _, err := os.Stat(statePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected state file to be removed, got err: %v", err)
 	}
+}
+
+// reapDaemonProcessGroup registers a cleanup that stops the daemon through the
+// lifecycle and then kills its process group directly. Stop only kills a daemon
+// whose persisted state still carries a process start ID, and tests that rewrite
+// the state file while the daemon is running can lose it (the daemon rewrites
+// the file from its own earlier read). Without the direct kill the daemon and
+// its language-server helper would stay running until the daemon idle timeout.
+// The start ID is captured at registration so a recycled PID is never killed.
+func reapDaemonProcessGroup(t *testing.T, lifecycle *Lifecycle, workspace string, pid int) {
+	t.Helper()
+
+	startID, err := processStartID(pid)
+	if err != nil {
+		_ = killProcessGroup(pid)
+		t.Fatalf("processStartID(%d) returned error: %v", pid, err)
+	}
+
+	t.Cleanup(func() {
+		_ = lifecycle.Stop(workspace, "go")
+		if processMatchesState(lifecycleState{PID: pid, DaemonProcessStartID: startID}) {
+			_ = killProcessGroup(pid)
+		}
+	})
 }
 
 func startBackgroundLifecycleHelper(t *testing.T) *exec.Cmd {
