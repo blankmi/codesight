@@ -166,7 +166,7 @@ func (ix *Index) verify(cands []candidate) ([]candidate, error) {
 // their stat data: a negative size never equals a real one. Rows already
 // re-indexed by another process are left alone.
 func (ix *Index) invalidate(ctx context.Context, stale []candidate) error {
-	tx, err := ix.db.BeginTx(ctx, nil)
+	tx, err := ix.beginTx(ctx)
 	if err != nil {
 		return ix.wrapDB("begin invalidation", err)
 	}

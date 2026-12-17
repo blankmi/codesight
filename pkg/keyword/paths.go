@@ -26,11 +26,21 @@ func writeRootMarker(loc location) error {
 	if current, err := os.ReadFile(marker); err == nil && string(current) == loc.root {
 		return nil
 	}
-	tmp := marker + ".tmp"
-	if err := os.WriteFile(tmp, []byte(loc.root), 0o600); err != nil {
+	// A private temporary name lets concurrent first opens each write and
+	// rename their own file; rename replaces the marker atomically.
+	tmp, err := os.CreateTemp(loc.dir, rootMarker+".tmp-*")
+	if err != nil {
 		return fmt.Errorf("write index root marker: %w", err)
 	}
-	if err := os.Rename(tmp, marker); err != nil {
+	tmpName := tmp.Name()
+	_, writeErr := tmp.WriteString(loc.root)
+	closeErr := tmp.Close()
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		_ = os.Remove(tmpName)
+		return fmt.Errorf("write index root marker: %w", err)
+	}
+	if err := os.Rename(tmpName, marker); err != nil {
+		_ = os.Remove(tmpName)
 		return fmt.Errorf("write index root marker: %w", err)
 	}
 	return nil
@@ -44,7 +54,15 @@ func Clear(opts Options) (bool, error) {
 		return false, err
 	}
 	removed := false
-	for _, name := range []string{dbFileName, dbFileName + "-wal", dbFileName + "-shm", rootMarker, rootMarker + ".tmp"} {
+	names := []string{dbFileName, dbFileName + "-wal", dbFileName + "-shm", rootMarker}
+	// Temporary marker files are left behind only by a process that died
+	// between writing and renaming them.
+	if stale, err := filepath.Glob(filepath.Join(loc.dir, rootMarker+".tmp-*")); err == nil {
+		for _, path := range stale {
+			names = append(names, filepath.Base(path))
+		}
+	}
+	for _, name := range names {
 		err := os.Remove(filepath.Join(loc.dir, name))
 		switch {
 		case err == nil:

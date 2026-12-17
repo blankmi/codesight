@@ -61,7 +61,7 @@ type fileRow struct {
 // or any file read fails, the transaction is rolled back and the error wraps
 // ErrIncompleteScan; the index is left as it was.
 func (ix *Index) Refresh(ctx context.Context, opts RefreshOptions) (RefreshStats, error) {
-	tx, err := ix.db.BeginTx(ctx, nil)
+	tx, err := ix.beginTx(ctx)
 	if err != nil {
 		return RefreshStats{}, ix.wrapDB("begin refresh", err)
 	}
@@ -75,6 +75,27 @@ func (ix *Index) Refresh(ctx context.Context, opts RefreshOptions) (RefreshStats
 		return RefreshStats{}, ix.wrapDB("commit refresh", err)
 	}
 	return stats, nil
+}
+
+// beginTx starts a write transaction. While a new database is still being
+// switched to WAL mode, SQLite can answer SQLITE_BUSY at once, without running
+// the busy handler, to avoid a lock deadlock between two connections that both
+// want to write. Such an answer is transient, so the attempt is repeated until
+// the lock timeout has passed; a wait that already used the whole timeout is
+// not repeated.
+func (ix *Index) beginTx(ctx context.Context) (*sql.Tx, error) {
+	deadline := time.Now().Add(ix.lockTimeout)
+	for delay := time.Millisecond; ; delay = min(delay*2, 50*time.Millisecond) {
+		tx, err := ix.db.BeginTx(ctx, nil)
+		if err == nil || !isBusy(err) || !time.Now().Add(delay).Before(deadline) {
+			return tx, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(delay):
+		}
+	}
 }
 
 func (ix *Index) refreshTx(ctx context.Context, tx *sql.Tx, opts RefreshOptions) (RefreshStats, error) {

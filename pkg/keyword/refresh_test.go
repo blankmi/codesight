@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -716,5 +717,133 @@ func TestStateDirOptionOverridesTheEnvironment(t *testing.T) {
 	ix := openIndex(t, root, func(o *Options) { o.StateDir = explicit })
 	if !strings.HasPrefix(ix.Path(), explicit) {
 		t.Fatalf("index path = %s, want under %s", ix.Path(), explicit)
+	}
+}
+
+// TestConcurrentColdOpensOnAFreshStateDir opens the index inside each
+// competing goroutine, so the first Open of a state directory races with the
+// others. Every Open and Search must succeed and the work is done once.
+func TestConcurrentColdOpensOnAFreshStateDir(t *testing.T) {
+	const iterations, workers = 30, 8
+	files := map[string]string{}
+	for i := 0; i < 20; i++ {
+		files[fmt.Sprintf("d%02d/f.go", i)] = fmt.Sprintf("package p\n// coldopen%02d token\n", i)
+	}
+	root := newRoot(t, files)
+
+	for iter := 0; iter < iterations; iter++ {
+		stateDir := t.TempDir()
+		errs := make([]error, workers)
+		reindexed := make([]int, workers)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for w := 0; w < workers; w++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				ix, err := Open(Options{Root: root, StateDir: stateDir, LockTimeout: 30 * time.Second})
+				if err != nil {
+					errs[w] = fmt.Errorf("open: %w", err)
+					return
+				}
+				defer func() { _ = ix.Close() }()
+				res, err := ix.Search(context.Background(), SearchOptions{Query: "token", Limit: 100})
+				if err != nil {
+					errs[w] = fmt.Errorf("search: %w", err)
+					return
+				}
+				reindexed[w] = res.Refresh.Reindexed
+				if len(res.Files) != 20 {
+					errs[w] = fmt.Errorf("found %d files, want 20", len(res.Files))
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+
+		total := 0
+		for w := 0; w < workers; w++ {
+			if errs[w] != nil {
+				t.Fatalf("iteration %d worker %d: %v", iter, w, errs[w])
+			}
+			total += reindexed[w]
+		}
+		if total != 20 {
+			t.Fatalf("iteration %d: files indexed across workers = %d, want 20", iter, total)
+		}
+		leftovers, _ := filepath.Glob(filepath.Join(stateDir, indexSubdir, "*", "*.tmp*"))
+		if len(leftovers) != 0 {
+			t.Fatalf("iteration %d: temporary files left behind: %v", iter, leftovers)
+		}
+	}
+}
+
+const coldHelperEnv = "KEYWORD_COLD_OPEN_HELPER"
+
+// TestColdOpenHelperProcess is the body of the processes started by
+// TestConcurrentColdOpenProcesses; it does nothing in a normal run.
+func TestColdOpenHelperProcess(t *testing.T) {
+	root, stateDir := os.Getenv(coldHelperEnv), os.Getenv(coldHelperEnv+"_STATE")
+	if root == "" {
+		t.Skip("helper process only")
+	}
+	// Processes take a while to start; they all begin at the same moment.
+	if ns, err := strconv.ParseInt(os.Getenv(coldHelperEnv+"_AT"), 10, 64); err == nil {
+		time.Sleep(time.Until(time.Unix(0, ns)))
+	}
+	ix, err := Open(Options{Root: root, StateDir: stateDir, LockTimeout: 30 * time.Second})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer func() { _ = ix.Close() }()
+	res, err := ix.Search(context.Background(), SearchOptions{Query: "token", Limit: 100})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(res.Files) != 40 {
+		t.Fatalf("found %d files, want 40", len(res.Files))
+	}
+}
+
+// TestConcurrentColdOpenProcesses starts several processes that open and
+// search the same index of a fresh state directory at the same moment, each
+// from a cold start as separate cs invocations are.
+func TestConcurrentColdOpenProcesses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts processes")
+	}
+	files := map[string]string{}
+	for i := 0; i < 40; i++ {
+		files[fmt.Sprintf("d%02d/f.go", i)] = fmt.Sprintf("package p\n// coldproc%02d token\n", i)
+	}
+	root := newRoot(t, files)
+
+	const iterations, procs = 6, 8
+	for iter := 0; iter < iterations; iter++ {
+		stateDir := t.TempDir()
+		cmds := make([]*exec.Cmd, procs)
+		outs := make([]*strings.Builder, procs)
+		for p := range cmds {
+			cmds[p] = exec.Command(os.Args[0], "-test.run=^TestColdOpenHelperProcess$", "-test.count=1")
+			cmds[p].Env = append(os.Environ(), coldHelperEnv+"="+root, coldHelperEnv+"_STATE="+stateDir)
+			outs[p] = &strings.Builder{}
+			cmds[p].Stdout, cmds[p].Stderr = outs[p], outs[p]
+		}
+		startAt := strconv.FormatInt(time.Now().Add(500*time.Millisecond).UnixNano(), 10)
+		for _, c := range cmds {
+			c.Env = append(c.Env, coldHelperEnv+"_AT="+startAt)
+			if err := c.Start(); err != nil {
+				t.Fatalf("start: %v", err)
+			}
+		}
+		for p, c := range cmds {
+			if err := c.Wait(); err != nil {
+				t.Errorf("iteration %d process %d: %v\n%s", iter, p, err, outs[p].String())
+			}
+		}
+		if t.Failed() {
+			return
+		}
 	}
 }
