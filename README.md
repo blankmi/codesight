@@ -393,7 +393,7 @@ Different agents have different failure modes, so each template is tuned accordi
 |---|---|---|---|
 | Claude Code | `CLAUDE.md` | [TPL_CLAUDE.md](TPL_CLAUDE.md) | Tends to over-read for “confidence” and sometimes skips tools — template enforces `cs <query>` as the default retrieval front door |
 | Codex | `AGENTS.md` | [TPL_AGENTS.md](TPL_AGENTS.md) | Tends to overuse `read_file` and chain grep-read loops — template enforces strict `cs`-first retrieval policy |
-| Gemini CLI | `GEMINI.md` | [TPL_GEMINI.md](TPL_GEMINI.md) | Tends to overuse search for simple lookups — template routes all first-pass retrieval through `cs <query>` |
+| Antigravity CLI (`agy`) | `GEMINI.md` (Antigravity also reads `AGENTS.md`) | [TPL_GEMINI.md](TPL_GEMINI.md) | Tends to overuse search for simple lookups — template routes all first-pass retrieval through `cs <query>` |
 
 All three templates share the same routing logic:
 
@@ -417,7 +417,7 @@ Agents generally need shell permission to run `cs`.
 
 **Codex**: add a project or user `prefix_rule` for `["cs"]`.
 
-**Gemini CLI**: add a policy rule that allows shell commands with the `cs` prefix.
+**Antigravity CLI (`agy`)**: the Antigravity customization docs (`hooks.md`, "PreToolUse Contract") document no allowlist file; the documented mechanism is a `PreToolUse` hook in `.agents/hooks.json` with `"matcher": "run_command"`, whose script reads `toolCall.args.CommandLine` on stdin and prints `{"decision": "allow"}` for `cs` commands. Check the command strictly: a bare prefix test would also allow `cs; other-command`.
 
 `cs search` needs no network. It writes its index under `CODESIGHT_STATE_DIR` (default `~/.codesight`), so a sandbox must allow writes there.
 
@@ -428,7 +428,7 @@ Prebuilt skill files are available if you want additional agent-facing reference
 | Agent | Skill file | Install |
 |---|---|---|
 | Claude Code | `agent-skills/claude-code/cs/SKILL.md` | Copy into `.claude/skills/cs` or `~/.claude/skills/cs` |
-| Gemini CLI | `agent-skills/gemini/cs/SKILL.md` | Copy into `.gemini/skills/cs` or `~/.gemini/skills/cs` |
+| Antigravity CLI (`agy`) | `agent-skills/antigravity/cs/SKILL.md` | Copy the `agent-skills/antigravity/cs` directory into `.agents/skills/cs` (workspace) or `~/.gemini/config/skills/cs` (global) |
 | Codex | `agent-skills/codex/cs/SKILL.md` | Reference from `AGENTS.md` or place alongside project instructions |
 
 ### Verification

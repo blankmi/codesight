@@ -1,6 +1,11 @@
 ---
 name: cs
-description: "Budget-controlled code intelligence CLI. Always start with `cs <symbol>` — it finds the file, extracts the definition, and returns refs + callers in one call. Use specialized subcommands (cs implements, cs refs, cs callers) for specific needs. Do NOT use cs extract unless you already know the file path."
+description: >-
+  Code intelligence CLI that finds definitions, references, callers,
+  implementations and keyword-ranked candidate files in a codebase. Use when the
+  user asks where something is defined or used, who calls a function, how a
+  feature works, or which files deal with a topic, before reaching for grep or
+  file reads.
 ---
 
 # CodeSight (`cs`)
@@ -34,7 +39,7 @@ cs StartPageViewBean          # same — no file path needed
 
 Do NOT use `cs extract` unless you already have the file path from a previous cs call. Use `cs <symbol>` instead.
 
-For full command reference, read [reference.md](reference.md).
+For full command reference, read [references/reference.md](references/reference.md).
 
 ## STOP AFTER EACH CALL
 
@@ -60,6 +65,7 @@ Do NOT:
 - `--budget auto|small|medium|large` — output size target
 - `--path <dir>` — scope to a subdirectory
 - `--mode auto|symbol|text|ast|path` — override query classification
+- `cs search` only: `--path <dir>` and `--ext .go,.ts` filter the ranked results; they never narrow what is indexed. No service is needed: the index is a local file refreshed on every search
 
 ## Fallback
 
