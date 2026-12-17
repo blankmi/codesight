@@ -45,7 +45,7 @@ No server and no embedding model required. `cs search <query>` ranks the files o
 
 Known limit: an edit that keeps the file size and the modification time and introduces new terms is not found by a search for those new terms, because the stale entry is never a candidate. It is caught when a search selects that file for another term. `cs index --force` hashes every file and recovers from it.
 
-`cs index` is an optional warm-up that builds or refreshes the index and prints what it did. `cs status` reports the index file, file count, size, last refresh, and the pages SQLite keeps for reuse (`Reusable pages`, as a share of the database's own page count; it does not promise that the file would shrink). It also lists the indexes of other worktrees under the state directory, marking those whose worktree no longer exists, with the index directory and a total for the orphans. `cs clear` deletes the index of this worktree only.
+`cs index` is an optional warm-up that builds or refreshes the index and prints what it did. `cs status` reports the index file, file count, size, last refresh, and the pages SQLite keeps for reuse (`Reusable pages`, as a share of the database's own page count; it does not promise that the file would shrink). It also lists the indexes of other worktrees under the state directory, marking those whose worktree no longer exists, with the index directory and a total for the orphans. `cs clear` deletes the index of this worktree only; `cs clear --orphans` removes the indexes of worktrees that no longer exist.
 
 ### Symbol extraction (`cs extract`)
 
@@ -157,6 +157,18 @@ cs clear
 
 `cs clear` deletes the index file of this worktree and nothing else; it does not touch other worktrees' indexes or any remote store. Without an index it reports that and exits 0.
 
+```bash
+# Remove the indexes of worktrees that no longer exist
+cs clear --orphans
+
+# List what would be removed, delete nothing
+cs clear --orphans --dry-run
+```
+
+`--orphans` removes orphaned indexes only (the ones `cs status` marks as orphans): it never touches the index of the current worktree and is not combined with the normal clear in one call, so run `cs clear` separately for this worktree. It takes no path argument, and `--dry-run` is accepted only together with `--orphans`. For each index it prints the worktree root, the index directory and the size, then a total; with nothing to remove it says so and exits 0. Nothing is removed automatically: `cs search`, `cs index` and `cs status` never sweep orphans.
+
+An index is removed only when its `root` marker is an absolute path whose hash is the directory name and the worktree is certainly gone (`ENOENT`; a permission or I/O error leaves it alone). The check is repeated while holding the index's write lock, the lock a refresh takes, so an index whose worktree was just recreated is kept. Only the index's own files are deleted (`index.db`, its `-wal` and `-shm`, `root`, stale `root.tmp-*`), and the directory only if it is then empty; if other files are there it stays and is reported. Directories that cannot be verified, or whose index is busy, are skipped and listed.
+
 ### Unified query
 
 ```bash
@@ -224,6 +236,7 @@ All commands support `-v, --verbose`.
 | `cs search` | `cs search <query> [--path <dir>] [--ext .go,.ts] [--limit <n>]` | Keyword search with automatic refresh; `--path`/`--ext` filter results only |
 | `cs status` | `cs status [path]` | Reports index file, file count, size, last refresh, and other worktrees' indexes |
 | `cs clear` | `cs clear [path]` | Deletes the local index of this worktree |
+| `cs clear --orphans` | `cs clear --orphans [--dry-run]` | Deletes the local indexes of worktrees that no longer exist |
 | `cs extract` | `cs extract -f <file-or-dir> -s <symbol> [--format raw|json]` | AST-based symbol extraction |
 | `cs check` | `cs check <path> [path...]` | LSP-powered syntax-error feedback for one or more files or a small directory |
 | `cs refs` | `cs refs <symbol> [--path <dir>] [--kind <kind>]` | `--kind`: `function`, `method`, `class`, `interface`, `type`, `constant` |
@@ -361,7 +374,7 @@ Without a mounted state directory, the commands are still correct; they just sta
 - Freshness is defined by file content alone; no commit or branch is stored, so branch switches, other worktrees, and uncommitted edits need no special handling
 - Every search reconciles the index with the working tree first; there is no time-based cache
 - A change of the index format or tokenizer version rebuilds the index on the next search
-- `cs status` reports the index and lists other indexes under the state directory, flagging orphans whose worktree no longer exists and printing each orphan's index directory; removing an orphan is manual
+- `cs status` reports the index and lists other indexes under the state directory, flagging orphans whose worktree no longer exists and printing each orphan's index directory; `cs clear --orphans` removes them (`--dry-run` previews), and nothing removes them automatically
 
 ## Architecture
 
