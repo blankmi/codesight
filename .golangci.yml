@@ -1,0 +1,14 @@
+# golangci-lint v2 configuration. The repository has no earlier config: the
+# linter set is the v2 `standard` default (errcheck, govet, ineffassign,
+# staticcheck, unused), which is the v1 default set with gosimple and stylecheck
+# folded into staticcheck. The exclusion presets reproduce the default
+# exclusion rules v1 applied implicitly (for example errcheck on Close).
+version: "2"
+linters:
+  default: standard
+  exclusions:
+    presets:
+      - comments
+      - std-error-handling
+      - common-false-positives
+      - legacy

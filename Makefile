@@ -27,7 +27,7 @@ test-integration:
 	./scripts/test-integration.sh
 
 lint:
-	go run github.com/golangci/golangci-lint/cmd/golangci-lint@v1.64.5 run ./...
+	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
 
 clean:
 	rm -rf $(BUILD_DIR)
