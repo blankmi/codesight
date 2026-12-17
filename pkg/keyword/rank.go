@@ -34,17 +34,14 @@ type RankOptions struct {
 	SourceDemotion float64
 }
 
-// DefaultRank is the ranking Search uses when SearchOptions.Rank is nil. On the
-// evaluation cases (see package rankeval) it beat the plain ranking on held-out
-// queries: natural-language queries lose English and German stop words and
-// also match the prefix stems of their words, and test, doc and generated files
-// rank below source files with a similar match.
+// DefaultRank is the ranking Search uses when SearchOptions.Rank is nil: the
+// plain ranking with test, doc and generated files ranked below source files
+// with a similar match. On the evaluation cases (see package rankeval) this is
+// the component that carries the measured gain on held-out queries. The
+// stop-word rewrites, stem prefixes, coverage ordering and column weights stay
+// available as options for the evaluation but are not used by default.
 func DefaultRank() RankOptions {
-	return RankOptions{
-		Rewrite:        RewriteStopWordsDE,
-		StemPrefixes:   true,
-		SourceDemotion: DefaultSourceDemotion,
-	}
+	return RankOptions{SourceDemotion: DefaultSourceDemotion}
 }
 
 // ColumnWeights are the bm25 weights of the path, body and identifiers columns.

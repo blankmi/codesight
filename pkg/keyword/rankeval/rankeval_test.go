@@ -85,8 +85,11 @@ func TestParseVariant(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(def, keyword.DefaultRank()) {
 		t.Errorf("default = %+v, %v; want keyword.DefaultRank()", def, err)
 	}
-	if combo, err := ParseVariant("v2de+v4+v6"); err != nil || !reflect.DeepEqual(combo, keyword.DefaultRank()) {
-		t.Errorf("v2de+v4+v6 = %+v, %v; want keyword.DefaultRank()", combo, err)
+	if def != (keyword.RankOptions{SourceDemotion: keyword.DefaultSourceDemotion}) {
+		t.Errorf("default = %+v, want source demotion alone", def)
+	}
+	if v4, err := ParseVariant("v4"); err != nil || !reflect.DeepEqual(v4, def) {
+		t.Errorf("v4 = %+v, %v; want the default", v4, err)
 	}
 	for _, bad := range []string{"v9", "v1+v2", "v5a+v5b", ""} {
 		if _, err := ParseVariant(bad); err == nil {

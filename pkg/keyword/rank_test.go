@@ -178,9 +178,16 @@ func TestIsDemotedSource(t *testing.T) {
 	}
 }
 
+func TestDefaultRankIsSourceDemotionAlone(t *testing.T) {
+	want := RankOptions{SourceDemotion: DefaultSourceDemotion}
+	if got := DefaultRank(); got != want {
+		t.Fatalf("DefaultRank() = %+v, want %+v", got, want)
+	}
+}
+
 // TestDefaultRankingOrder locks the order of the default ranking on a small
-// corpus: stop words do not pull in files that only share them with the query,
-// and a source file ranks before the test and the doc that match it more often.
+// corpus: a source file ranks before the test and the doc that match it more
+// often, and stop words of a natural-language query are searched as typed.
 func TestDefaultRankingOrder(t *testing.T) {
 	testEnv(t)
 	files := map[string]string{
@@ -200,8 +207,10 @@ func TestDefaultRankingOrder(t *testing.T) {
 		t.Fatalf("plain ranking = %v, want the test first and the stop-word file among the hits", plain)
 	}
 	got := paths(search(t, ix, query))
-	want := []string{"pkg/lsp/lifecycle.go", "pkg/lsp/lifecycle_test.go", "docs/plan.md"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("default ranking = %v, want %v", got, want)
+	if len(got) < 3 || !reflect.DeepEqual(got[:3], []string{"pkg/lsp/lifecycle.go", "pkg/lsp/lifecycle_test.go", "docs/plan.md"}) {
+		t.Fatalf("default ranking = %v, want the source file, then the test and the doc", got)
+	}
+	if !strings.Contains(strings.Join(got, ","), "notes/the.txt") {
+		t.Errorf("default ranking = %v: stop words are not removed by default, so the file holding only them still matches", got)
 	}
 }
