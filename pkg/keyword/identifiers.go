@@ -202,6 +202,9 @@ type parsedQuery struct {
 	// words are the split words of the literals, minus those a literal
 	// already covers.
 	words []string
+	// prefixes are stems matched as word prefixes; they take no part in line
+	// matching.
+	prefixes []string
 
 	plain map[string]int // lower-cased single-token terms -> bit index
 	infix []infixTerm    // literals that contain punctuation
@@ -290,11 +293,19 @@ func (q parsedQuery) terms() []string {
 // plain text.
 func (q parsedQuery) matchExpression() string {
 	terms := q.terms()
-	quoted := make([]string, len(terms))
-	for i, term := range terms {
-		quoted[i] = `"` + strings.ReplaceAll(term, `"`, `""`) + `"`
+	parts := make([]string, 0, len(terms)+len(q.prefixes))
+	for _, term := range terms {
+		parts = append(parts, quoteTerm(term))
 	}
-	return strings.Join(quoted, " OR ")
+	for _, stem := range q.prefixes {
+		parts = append(parts, quoteTerm(stem)+"*")
+	}
+	return strings.Join(parts, " OR ")
+}
+
+// quoteTerm quotes term as an FTS5 phrase.
+func quoteTerm(term string) string {
+	return `"` + strings.ReplaceAll(term, `"`, `""`) + `"`
 }
 
 // lineMatches returns how many distinct query terms occur in line. Plain terms

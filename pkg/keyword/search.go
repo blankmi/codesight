@@ -29,6 +29,8 @@ type SearchOptions struct {
 	MaxLinesPerFile int
 	// Force hashes every file during the refresh that precedes the search.
 	Force bool
+	// Rank selects the ranking; the zero value is the default ranking.
+	Rank RankOptions
 }
 
 // SearchResult is the outcome of Search.
@@ -57,7 +59,7 @@ type candidate struct {
 // query run once more; if a file still differs after that, the search fails
 // with ErrChangedDuringSearch.
 func (ix *Index) Search(ctx context.Context, opts SearchOptions) (*SearchResult, error) {
-	q := parseQuery(opts.Query)
+	q := parseRankedQuery(opts.Query, opts.Rank)
 	if q.empty() {
 		return nil, ErrNoSearchableTerms
 	}
@@ -75,7 +77,7 @@ func (ix *Index) Search(ctx context.Context, opts SearchOptions) (*SearchResult,
 		}
 		result.Refresh.add(stats)
 
-		cands, err := ix.rank(ctx, q, filter, limit)
+		cands, err := ix.rankFiles(ctx, q, filter, limit, opts.Rank)
 		if err != nil {
 			return nil, err
 		}
@@ -102,40 +104,6 @@ func (ix *Index) Search(ctx context.Context, opts SearchOptions) (*SearchResult,
 		}
 		result.Retried = true
 	}
-}
-
-// rank returns the best files for q that pass filter, best first.
-func (ix *Index) rank(ctx context.Context, q parsedQuery, filter fileFilter, limit int) ([]candidate, error) {
-	rows, err := ix.db.QueryContext(ctx, `
-		SELECT files.id, files.path, files.content_hash, bm25(fts, ?, ?, ?) AS score
-		FROM fts JOIN files ON files.id = fts.rowid
-		WHERE fts MATCH ?
-		ORDER BY score, files.path`,
-		weightPath, weightBody, weightIdentifiers, q.matchExpression())
-	if err != nil {
-		return nil, ix.wrapDB("query index", err)
-	}
-	defer rows.Close()
-
-	var cands []candidate
-	for rows.Next() {
-		var c candidate
-		if err := rows.Scan(&c.id, &c.path, &c.hash, &c.score); err != nil {
-			return nil, fmt.Errorf("read query result: %w", err)
-		}
-		if !filter.allows(c.path) {
-			continue
-		}
-		c.score = -c.score // bm25() is lower for better matches
-		cands = append(cands, c)
-		if len(cands) == limit {
-			break
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, ix.wrapDB("query index", err)
-	}
-	return cands, nil
 }
 
 // verify reads each candidate and compares its hash with the indexed one. It
