@@ -40,7 +40,7 @@ Path queries return the same outline as `cs list`. Each reference list names its
 
 ### `cs search <query>`
 
-Keyword search over the local index of the worktree. No server is needed. The index is built on the first search and reconciled with the working tree on every search, so edits, branch switches and other worktrees need no manual step. Each result is a file with its matched line ranges, the enclosing symbol where the language is supported, and the matched lines; a file that matched only on its path is shown as `(path match)` with no snippet. A file ranked by the index with no matching line in its current content is shown as `(matched in index; no line located)`. Results are labelled `source: keyword`.
+Keyword search over the local index of the worktree. No server is needed. The index is built on the first search and reconciled with the working tree on every search, so edits, branch switches and other worktrees need no manual step. Each result is a file with its matched line ranges, the enclosing symbol where the language is supported, and the matched lines; a file that matched only on its path is shown as `(path match)` with no snippet. A file ranked by the index with no matching line in its current content is shown as `(matched in index; no line located)`. Results are labelled `source: keyword`. Tests, docs and generated files are ranked lower than source files by default; `--path` and `--ext` target them when that is what you want. Results are candidate files to check, not answers.
 
 ```bash
 # Basic discovery
