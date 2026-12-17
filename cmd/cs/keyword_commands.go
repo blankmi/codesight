@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	configpkg "codesight/pkg/config"
 	"codesight/pkg/engine"
 	"codesight/pkg/keyword"
 	"github.com/spf13/cobra"
@@ -26,12 +27,33 @@ var errSearchMiss = errors.New("no keyword matches")
 // Result filters such as --path never change it. LSP, refs and the grep step
 // keep their own root selection.
 func keywordRoot() string {
-	if cfg := currentConfig(); cfg.ConfigDir != "" {
+	return keywordRootFor(currentConfig(), currentTargetDir())
+}
+
+// queryKeywordRoot is keywordRoot for the unified query. Its --path flag
+// selects the target directory of LSP, refs and grep, but for the keyword index
+// it is a result filter only, so the root comes from the working directory and
+// the configuration found there, exactly as for `cs search`.
+func queryKeywordRoot() string {
+	workingDir, err := resolveCommandTargetDir("")
+	if err != nil {
+		return keywordRoot()
+	}
+	cfg := currentConfig()
+	if workingDir != currentTargetDir() {
+		if loaded, err := runtimeConfigForTarget(workingDir); err == nil {
+			cfg = loaded
+		}
+	}
+	return keywordRootFor(cfg, workingDir)
+}
+
+func keywordRootFor(cfg *configpkg.Config, target string) string {
+	if cfg.ConfigDir != "" {
 		if root, err := cfg.ResolvedProjectRoot(cfg.ConfigDir); err == nil {
 			return root
 		}
 	}
-	target := currentTargetDir()
 	if root := findGitRoot(target); root != "" {
 		return root
 	}

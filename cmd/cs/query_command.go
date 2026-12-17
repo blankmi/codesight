@@ -126,7 +126,7 @@ func executeQueryCommand(ctx context.Context, opts queryCommandOptions) (string,
 	}
 
 	// Keyword search touches the index only if the engine reaches that step.
-	searchProvider := &engine.LazySearchProvider{Open: openQuerySearch(keywordRoot(), opts.Path)}
+	searchProvider := &engine.LazySearchProvider{Open: openQuerySearch(queryKeywordRoot(), opts.Path)}
 	defer searchProvider.Close()
 
 	depth := opts.Depth

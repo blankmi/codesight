@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	configpkg "codesight/pkg/config"
 	"codesight/pkg/keyword"
+	"github.com/spf13/cobra"
 )
 
 // canonical resolves symlinks so paths compare equal on platforms whose temp
@@ -183,5 +186,100 @@ func TestQueryPathFlagFiltersKeywordResultsWithoutAnIndexOfItsOwn(t *testing.T) 
 	}
 	if st, _ := keyword.ReadStatus(keyword.Options{Root: repo}); st.Files != 2 {
 		t.Fatalf("indexed files = %d, want the whole repo (2): the filter must not narrow the scan", st.Files)
+	}
+}
+
+// executeQueryThroughCLI runs `cs <args>` through the root command, so the
+// target directory and configuration are resolved from the real flags.
+func executeQueryThroughCLI(t *testing.T, args ...string) (string, error) {
+	t.Helper()
+	resetFlags := func() {
+		for _, cmd := range []*cobra.Command{rootCmd, queryCmd} {
+			for _, name := range []string{"path", "depth", "budget", "mode"} {
+				if f := cmd.Flags().Lookup(name); f != nil {
+					_ = f.Value.Set(f.DefValue)
+					f.Changed = false
+				}
+			}
+		}
+	}
+	resetFlags()
+	t.Cleanup(func() {
+		resetFlags()
+		rootCmd.SetArgs(nil)
+		rootCmd.SetOut(nil)
+		rootCmd.SetErr(nil)
+		queryCmd.SilenceErrors, queryCmd.SilenceUsage = false, false
+		rootCmd.SilenceErrors, rootCmd.SilenceUsage = false, false
+	})
+
+	var stdout, stderr bytes.Buffer
+	rootCmd.SetOut(&stdout)
+	rootCmd.SetErr(&stderr)
+	rootCmd.SetArgs(args)
+	_, err := rootCmd.ExecuteC()
+	return stdout.String(), err
+}
+
+func TestQueryPathFlagNeverMovesTheKeywordRootOrBypassesIgnores(t *testing.T) {
+	// `cs <query>` is run as `cs query <query>` by main.
+	args := []string{"query", "specialtoken absentzz", "--mode", "text", "--path", "sub"}
+	for _, layout := range []string{"plain directory", "nested git root"} {
+		t.Run(layout, func(t *testing.T) {
+			_, stateDir := setupKeywordWorkspace(t, nil)
+			top := canonical(t, t.TempDir())
+			makeOldFile(t, filepath.Join(top, ".csignore"), "sub/\n")
+			makeOldFile(t, filepath.Join(top, "sub", "demo.txt"), "specialtoken\n")
+			makeOldFile(t, filepath.Join(top, "kept.txt"), "nothing to find\n")
+			if layout == "nested git root" {
+				if err := os.Mkdir(filepath.Join(top, ".git"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Mkdir(filepath.Join(top, "sub", ".git"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(top)
+
+			// The same query through `cs search` is the reference: sub/ is ignored.
+			searchOut, searchErr := runCommand(t, searchCmd, runSearch, "specialtoken absentzz")
+			if !errors.Is(searchErr, errSearchMiss) || strings.Contains(searchOut, "demo.txt") {
+				t.Fatalf("reference `cs search` = %q, %v; want a miss", searchOut, searchErr)
+			}
+
+			output, _ := executeQueryThroughCLI(t, args...)
+			if strings.Contains(output, "demo.txt") {
+				t.Errorf("--path reached an ignored file:\n%s", output)
+			}
+			infos := indexDirs(t, stateDir)
+			if len(infos) != 1 || infos[0].Root != top {
+				t.Fatalf("indexes = %+v, want exactly one, of %s", infos, top)
+			}
+		})
+	}
+}
+
+func TestQueryKeywordRootUsesTheWorkingDirectoryConfigNotThePathTarget(t *testing.T) {
+	setupKeywordWorkspace(t, nil)
+	top := canonical(t, t.TempDir())
+	nested := filepath.Join(top, "sub", "nested")
+	makeOldFile(t, filepath.Join(top, ".codesight", "config.toml"), "")
+	makeOldFile(t, filepath.Join(nested, ".codesight", "config.toml"), "")
+	t.Chdir(top)
+
+	// --path points into a directory with a project of its own, so the
+	// runtime configuration is that one; the keyword root still comes from
+	// where the command runs.
+	cfg, err := runtimeConfigForTarget(nested)
+	if err != nil {
+		t.Fatalf("runtimeConfigForTarget: %v", err)
+	}
+	runtimeConfig, runtimeTargetDir = cfg, nested
+	if got := canonical(t, resolvedProjectRootForTarget(nested)); got != nested {
+		t.Fatalf("test setup: project root of the target = %s, want %s", got, nested)
+	}
+
+	if got := canonical(t, queryKeywordRoot()); got != top {
+		t.Fatalf("queryKeywordRoot() = %s, want the project of the working directory %s", got, top)
 	}
 }
