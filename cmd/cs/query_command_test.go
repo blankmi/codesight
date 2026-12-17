@@ -59,7 +59,7 @@ func setupQueryWorkspace(t *testing.T) {
 func stubQuerySearchOpener(t *testing.T, opens *int, openErr error) {
 	t.Helper()
 	previous := openQuerySearch
-	openQuerySearch = func(string) func(context.Context) (engine.SearchProvider, func(), error) {
+	openQuerySearch = func(string, string) func(context.Context) (engine.SearchProvider, func(), error) {
 		return func(context.Context) (engine.SearchProvider, func(), error) {
 			*opens++
 			return nil, nil, openErr

@@ -27,11 +27,12 @@ var runQueryCommand = executeQueryCommand
 var openQuerySearch = keywordSearchOpener
 
 // keywordSearchOpener returns a function that builds the keyword search
-// provider, restricted to scope. Building it touches nothing on disk: the index
-// is opened, refreshed and queried only when the provider is searched.
-func keywordSearchOpener(scope string) func(ctx context.Context) (engine.SearchProvider, func(), error) {
+// provider for the index of root, restricted to scope. Building it touches
+// nothing on disk: the index is opened, refreshed and queried only when the
+// provider is searched.
+func keywordSearchOpener(root, scope string) func(ctx context.Context) (engine.SearchProvider, func(), error) {
 	return func(context.Context) (engine.SearchProvider, func(), error) {
-		return &engine.KeywordSearchAdapter{Scope: scope}, nil, nil
+		return &engine.KeywordSearchAdapter{Root: root, Scope: scope}, nil, nil
 	}
 }
 
@@ -125,7 +126,7 @@ func executeQueryCommand(ctx context.Context, opts queryCommandOptions) (string,
 	}
 
 	// Keyword search touches the index only if the engine reaches that step.
-	searchProvider := &engine.LazySearchProvider{Open: openQuerySearch(opts.Path)}
+	searchProvider := &engine.LazySearchProvider{Open: openQuerySearch(keywordRoot(), opts.Path)}
 	defer searchProvider.Close()
 
 	depth := opts.Depth

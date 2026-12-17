@@ -16,6 +16,9 @@ type KeywordSearchAdapter struct {
 	// StateDir overrides the default state directory; empty uses
 	// ${CODESIGHT_STATE_DIR:-~/.codesight}.
 	StateDir string
+	// Root is the worktree whose index is searched. When empty, the workspace
+	// root passed to Search is used.
+	Root string
 	// Scope restricts results to a path inside the workspace, given absolute,
 	// relative to the working directory, or relative to the workspace root. It
 	// filters ranked results and never narrows the refresh.
@@ -28,6 +31,9 @@ type KeywordSearchAdapter struct {
 // during the search, no searchable terms) are returned unchanged for the caller
 // to report.
 func (a *KeywordSearchAdapter) Search(ctx context.Context, workspaceRoot, query string, limit int) ([]SymReference, error) {
+	if a.Root != "" {
+		workspaceRoot = a.Root
+	}
 	ix, err := keyword.Open(keyword.Options{Root: workspaceRoot, StateDir: a.StateDir})
 	if err != nil {
 		return nil, fmt.Errorf("open keyword index: %w", err)
@@ -56,7 +62,7 @@ func KeywordReferences(files []keyword.FileResult) []SymReference {
 		for _, line := range f.Lines {
 			ref := SymReference{File: f.Path, Line: line.Line, Snippet: line.Text, Score: f.Score, Reason: "keyword"}
 			if line.Symbol != nil {
-				ref.Symbol, ref.SymbolKind = line.Symbol.Name, line.Symbol.Kind
+				ref.Symbol, ref.SymbolKind, ref.SymbolStart = line.Symbol.Name, line.Symbol.Kind, line.Symbol.StartLine
 			}
 			refs = append(refs, ref)
 		}

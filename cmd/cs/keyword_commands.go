@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -17,10 +19,43 @@ import (
 // command exits non-zero without a second error line or the usage text.
 var errSearchMiss = errors.New("no keyword matches")
 
-// keywordRoot is the worktree whose index the command works on: the project
-// root of the target directory, the same root `cs <query>` uses.
+// keywordRoot is the worktree whose index a command works on. It is the
+// project root from the .codesight config when one is found; otherwise the
+// nearest ancestor of the target directory that holds a .git entry (a directory
+// or, for a linked worktree, a file); otherwise the target directory itself.
+// Result filters such as --path never change it. LSP, refs and the grep step
+// keep their own root selection.
 func keywordRoot() string {
-	return resolvedProjectRootForTarget(currentTargetDir())
+	if cfg := currentConfig(); cfg.ConfigDir != "" {
+		if root, err := cfg.ResolvedProjectRoot(cfg.ConfigDir); err == nil {
+			return root
+		}
+	}
+	target := currentTargetDir()
+	if root := findGitRoot(target); root != "" {
+		return root
+	}
+	return target
+}
+
+// findGitRoot returns the nearest directory at or above dir that contains a
+// .git entry, or "" when there is none. It walks the filesystem and does not
+// run git.
+func findGitRoot(dir string) string {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return ""
+	}
+	for current := filepath.Clean(abs); ; {
+		if _, err := os.Lstat(filepath.Join(current, ".git")); err == nil {
+			return current
+		}
+		parent := filepath.Dir(current)
+		if parent == current {
+			return ""
+		}
+		current = parent
+	}
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

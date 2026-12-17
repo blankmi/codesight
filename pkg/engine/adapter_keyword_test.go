@@ -49,7 +49,7 @@ func TestKeywordSearchAdapterReturnsLinesSymbolsAndPathOnlyHits(t *testing.T) {
 			pathOnly = &refs[i]
 		}
 	}
-	if line == nil || line.Line != 4 || line.Snippet != "needle := 1" || line.Symbol != "Handle" || line.SymbolKind != "method" || line.PathOnly {
+	if line == nil || line.Line != 4 || line.Snippet != "needle := 1" || line.Symbol != "Handle" || line.SymbolKind != "method" || line.SymbolStart != 3 || line.PathOnly {
 		t.Errorf("line hit = %+v", line)
 	}
 	if pathOnly == nil || !pathOnly.PathOnly || pathOnly.Line != 0 || pathOnly.Snippet != "" {
@@ -114,5 +114,18 @@ func TestKeywordSearchAdapterSurfacesKeywordErrors(t *testing.T) {
 	_, err := (&KeywordSearchAdapter{}).Search(context.Background(), root, "* ?", 5)
 	if !errors.Is(err, keyword.ErrNoSearchableTerms) {
 		t.Fatalf("err = %v, want ErrNoSearchableTerms", err)
+	}
+}
+
+func TestKeywordSearchAdapterRootOverridesTheWorkspaceRoot(t *testing.T) {
+	root, _ := keywordWorkspace(t)
+	elsewhere := t.TempDir()
+
+	refs, err := (&KeywordSearchAdapter{Root: root}).Search(context.Background(), elsewhere, "needle", 10)
+	if err != nil || len(refs) == 0 {
+		t.Fatalf("refs = %+v, err = %v; want results from the adapter's root", refs, err)
+	}
+	if st, err := keyword.ReadStatus(keyword.Options{Root: elsewhere}); err != nil || st.Exists {
+		t.Fatalf("an index was created for the workspace root: %+v (%v)", st, err)
 	}
 }
