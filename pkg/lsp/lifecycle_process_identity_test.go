@@ -35,7 +35,6 @@ func TestLifecycleEnsureBackfillsLegacyProcessStartID(t *testing.T) {
 	if original.DaemonProcessStartID == "" {
 		t.Fatal("new daemon state should persist a daemon process start ID")
 	}
-	original = settleDaemonStatePersist(t, statePath, original)
 
 	legacyState := original
 	legacyState.DaemonProcessStartID = ""
@@ -179,37 +178,6 @@ func TestLifecycleStopDoesNotKillMismatchedStrongIdentityProcess(t *testing.T) {
 	if _, err := os.Stat(statePath); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected state file to be removed, got err: %v", err)
 	}
-}
-
-// settleDaemonStatePersist makes the daemon write its first activity update to
-// the state file before the test rewrites it. The daemon persists activity from
-// its own earlier read of the file at most once per daemonStatePersistInterval,
-// so after this first write a socket probe by Ensure cannot overwrite a state
-// file the test or Ensure has changed in the meantime. It returns the state as
-// persisted after the daemon's write.
-func settleDaemonStatePersist(t *testing.T, statePath string, original lifecycleState) lifecycleState {
-	t.Helper()
-
-	probeCtx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if err := daemonSocketHealthy(probeCtx, original.SocketPath); err != nil {
-		t.Fatalf("daemonSocketHealthy returned error: %v", err)
-	}
-
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		state, err := readStateFile(statePath)
-		if err != nil {
-			t.Fatalf("readStateFile returned error: %v", err)
-		}
-		if state.LastUsedUnixNano != original.LastUsedUnixNano {
-			return state
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	// The daemon did not persist an update, which means its throttle was
-	// already active and it will not rewrite the file during this test.
-	return original
 }
 
 // reapDaemonProcessGroup registers a cleanup that stops the daemon through the
