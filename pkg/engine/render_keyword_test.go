@@ -14,7 +14,7 @@ func keywordRefs() []SymReference {
 		{File: "svc/server.go", Line: 6, Snippet: "needle := 1", Symbol: "Handle", SymbolKind: "method", Score: 4.2},
 		{File: "svc/server.go", Line: 7, Snippet: "_ = needle", Symbol: "Handle", SymbolKind: "method", Score: 4.2},
 		{File: "svc/server.go", Line: 13, Snippet: "// another needle here", Symbol: "Later", SymbolKind: "function", SymbolStart: 12, Score: 4.2},
-		{File: "docs/needle_guide.md", PathOnly: true, Score: 3.1},
+		{File: "docs/needle_guide.md", PathOnly: true, PathMatch: true, Score: 3.1},
 	}
 }
 
@@ -167,5 +167,24 @@ func TestKeywordLineThatIsTheDeclarationOfItsSymbolHasNoSuffix(t *testing.T) {
 	}
 	if !strings.Contains(out, "  :13  return needle  [in Later (function)]\n") {
 		t.Errorf("a line inside the symbol should still name it:\n%s", out)
+	}
+}
+
+func TestRenderKeywordMatchesDoesNotClaimAPathMatchWithoutOne(t *testing.T) {
+	refs := []SymReference{
+		{File: "docs/needle_guide.md", PathOnly: true, PathMatch: true},
+		{File: "notes/plain.txt", PathOnly: true},
+	}
+	out := RenderKeywordMatches("needle", refs, false)
+	for _, want := range []string{
+		"docs/needle_guide.md  (path match)\n",
+		"notes/plain.txt  (matched in index; no line located)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "plain.txt  (path match)") {
+		t.Errorf("a file without a path match is reported as one:\n%s", out)
 	}
 }

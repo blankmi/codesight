@@ -73,6 +73,7 @@ type SymReference struct {
 	SymbolKind  string
 	SymbolStart int // first line of Symbol's declaration
 	PathOnly    bool
+	PathMatch   bool // for a PathOnly file: a query term occurs in its path
 }
 
 // SymCaller is a scored incoming caller.

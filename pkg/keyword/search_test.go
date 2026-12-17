@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -501,4 +502,72 @@ func TestSearchDoesNotPanicOnCaseFoldedTerms(t *testing.T) {
 			t.Errorf("Search(%q): %v", query, err)
 		}
 	}
+}
+
+func TestAccentedLineIsLocatedByAnUnaccentedQuery(t *testing.T) {
+	testEnv(t)
+	root := newRoot(t, map[string]string{
+		"menu.txt":    "welcome\ncafé au lait\nCAFÉ noir\n",
+		"decomposed":  "café decomposed\n",
+		"unrelated.c": "int main(void) { return 0; }\n",
+	})
+	ix := openIndex(t, root)
+
+	res := search(t, ix, "cafe")
+	for _, f := range res.Files {
+		if f.PathOnly {
+			t.Errorf("%s was reported without a line although it holds the term", f.Path)
+		}
+	}
+	menu := fileResult(t, res, "menu.txt")
+	if got := lineNumbers(menu); got != "2,3" {
+		t.Errorf("menu.txt lines = %s, want 2,3", got)
+	}
+	if got := lineNumbers(fileResult(t, res, "decomposed")); got != "1" {
+		t.Errorf("decomposed lines = %s, want 1", got)
+	}
+	// The other direction: an accented query finds unaccented text.
+	if res := search(t, ix, "café"); len(res.Files) != 2 || res.Files[0].PathOnly {
+		t.Errorf("accented query = %v", paths(res))
+	}
+}
+
+func TestFileRankedWithoutAMatchingLineIsNotAPathMatch(t *testing.T) {
+	testEnv(t)
+	root := newRoot(t, map[string]string{
+		"plain.txt":         "_x\n",
+		"billing_report.go": "package p\n\nfunc unrelated() {}\n",
+	})
+	ix := openIndex(t, root)
+
+	res := search(t, ix, "x()")
+	f := fileResult(t, res, "plain.txt")
+	if !f.PathOnly || f.PathMatch {
+		t.Errorf("plain.txt for x(): PathOnly=%v PathMatch=%v, want a file with no line and no path match", f.PathOnly, f.PathMatch)
+	}
+
+	res = search(t, ix, "billing")
+	f = fileResult(t, res, "billing_report.go")
+	if !f.PathOnly || !f.PathMatch {
+		t.Errorf("billing_report.go for billing: PathOnly=%v PathMatch=%v, want a path match", f.PathOnly, f.PathMatch)
+	}
+}
+
+func fileResult(t *testing.T, res *SearchResult, path string) FileResult {
+	t.Helper()
+	for _, f := range res.Files {
+		if f.Path == path {
+			return f
+		}
+	}
+	t.Fatalf("%s not in results %v", path, paths(res))
+	return FileResult{}
+}
+
+func lineNumbers(f FileResult) string {
+	var out []string
+	for _, l := range f.Lines {
+		out = append(out, strconv.Itoa(l.Line))
+	}
+	return strings.Join(out, ",")
 }

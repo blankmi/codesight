@@ -56,7 +56,7 @@ func KeywordReferences(files []keyword.FileResult) []SymReference {
 	var refs []SymReference
 	for _, f := range files {
 		if f.PathOnly || len(f.Lines) == 0 {
-			refs = append(refs, SymReference{File: f.Path, PathOnly: true, Score: f.Score, Reason: "keyword"})
+			refs = append(refs, SymReference{File: f.Path, PathOnly: true, PathMatch: f.PathMatch, Score: f.Score, Reason: "keyword"})
 			continue
 		}
 		for _, line := range f.Lines {

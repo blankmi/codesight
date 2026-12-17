@@ -66,7 +66,13 @@ func writeKeywordGroups(b *strings.Builder, refs []SymReference, verbose bool) {
 			score = fmt.Sprintf("  [score %.2f]", g.refs[0].Score)
 		}
 		if len(lines) == 0 {
-			fmt.Fprintf(b, "%s  (path match)%s\n", g.file, score)
+			// Only a query term in the path justifies calling it a path match;
+			// otherwise the index ranked the file for a reason no current line shows.
+			label := "matched in index; no line located"
+			if g.refs[0].PathMatch {
+				label = "path match"
+			}
+			fmt.Fprintf(b, "%s  (%s)%s\n", g.file, label, score)
 			continue
 		}
 

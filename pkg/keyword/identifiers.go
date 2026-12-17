@@ -3,6 +3,8 @@ package keyword
 import (
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // maxQueryTerms caps the number of distinct terms taken from one query, so a
@@ -13,6 +15,30 @@ const maxQueryTerms = 64
 // character parts such as the "x" of getX or the "o" of OAuth match too much
 // to help ranking; the unsplit identifier still carries them.
 const minWordRunes = 2
+
+// foldKey lower-cases s and removes diacritics, the way the index tokenizer
+// folds text, so a line is recognized as a match for the same terms the index
+// matched: "Café" and "cafe" have one key.
+func foldKey(s string) string {
+	lower := strings.ToLower(s)
+	ascii := true
+	for i := 0; i < len(lower); i++ {
+		if lower[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return lower
+	}
+	var b strings.Builder
+	for _, r := range norm.NFD.String(lower) {
+		if !unicode.Is(unicode.Mn, r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
 
 func isTokenRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r)
@@ -220,7 +246,7 @@ func parseQuery(query string) parsedQuery {
 		}
 		seenLiteral[field] = struct{}{}
 		q.literals = append(q.literals, field)
-		lower := strings.ToLower(field)
+		lower := foldKey(field)
 		if isPlainTerm(field) {
 			if _, exists := q.plain[lower]; !exists {
 				q.plain[lower] = bit
@@ -236,10 +262,11 @@ func parseQuery(query string) parsedQuery {
 			if bit >= maxQueryTerms {
 				break
 			}
-			if _, exists := q.plain[word]; exists {
+			key := foldKey(word)
+			if _, exists := q.plain[key]; exists {
 				continue
 			}
-			q.plain[word] = bit
+			q.plain[key] = bit
 			q.words = append(q.words, word)
 			bit++
 		}
@@ -276,20 +303,20 @@ func (q parsedQuery) matchExpression() string {
 func (q parsedQuery) lineMatches(line string) int {
 	var hit uint64
 	eachToken(line, func(token string) {
-		lower := strings.ToLower(token)
+		lower := foldKey(token)
 		if bit, ok := q.plain[lower]; ok {
 			hit |= 1 << uint(bit)
 		}
 		if needsSplit(token) {
 			for _, part := range SplitWords(token) {
-				if bit, ok := q.plain[part]; ok {
+				if bit, ok := q.plain[foldKey(part)]; ok {
 					hit |= 1 << uint(bit)
 				}
 			}
 		}
 	})
 	if len(q.infix) > 0 {
-		lower := strings.ToLower(line)
+		lower := foldKey(line)
 		for _, term := range q.infix {
 			if strings.Contains(lower, term.lower) {
 				hit |= 1 << uint(term.bit)

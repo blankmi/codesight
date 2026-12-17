@@ -37,6 +37,10 @@ type FileResult struct {
 	// PathOnly is set when the file matched on its path or identifiers but no
 	// line of its current content matches; it carries no snippet.
 	PathOnly bool
+	// PathMatch is set when a query term occurs in the file's path. A PathOnly
+	// file without it was ranked by the index for reasons that no line of the
+	// current content shows.
+	PathMatch bool
 	// Lines are the best matching lines, in file order, at most
 	// MaxLinesPerFile of them; Ranges merge adjacent ones.
 	Lines  []MatchedLine
@@ -79,6 +83,7 @@ func renderFile(c candidate, q parsedQuery, maxLines int) FileResult {
 	res.TotalMatchedLines = len(matched)
 	if len(matched) == 0 {
 		res.PathOnly = true
+		res.PathMatch = q.lineMatches(c.path) > 0
 		return res
 	}
 

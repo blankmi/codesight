@@ -52,7 +52,7 @@ func TestKeywordSearchAdapterReturnsLinesSymbolsAndPathOnlyHits(t *testing.T) {
 	if line == nil || line.Line != 4 || line.Snippet != "needle := 1" || line.Symbol != "Handle" || line.SymbolKind != "method" || line.SymbolStart != 3 || line.PathOnly {
 		t.Errorf("line hit = %+v", line)
 	}
-	if pathOnly == nil || !pathOnly.PathOnly || pathOnly.Line != 0 || pathOnly.Snippet != "" {
+	if pathOnly == nil || !pathOnly.PathOnly || !pathOnly.PathMatch || pathOnly.Line != 0 || pathOnly.Snippet != "" {
 		t.Errorf("path-only hit = %+v", pathOnly)
 	}
 }
