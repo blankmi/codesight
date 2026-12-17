@@ -8,7 +8,7 @@ granularity that broad reads cannot.
 ```bash
 cs list --summary -f path/to/package/   # module map: symbols with file, type, LOC
 cs list -f path/to/file.go     # symbols in one file + start/end lines, LOC
-cs MyFunction                  # definition + refs + callers
+cs MyFunction                  # definition + refs (+ callers with LSP)
 cs search "auth middleware"    # conceptual lookup: files ranked by keyword
 cs implements MyInterface      # find implementations
 cs callers MyFunc --depth 2    # caller chain

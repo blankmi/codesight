@@ -1,6 +1,6 @@
 ---
 name: cs
-description: "Budget-controlled code intelligence CLI. Always start with `cs <symbol>` — it finds the file, extracts the definition, and returns refs + callers in one call. Use specialized subcommands (cs implements, cs refs, cs callers) for specific needs. Do NOT use cs extract unless you already know the file path."
+description: "Budget-controlled code intelligence CLI. Always start with `cs <symbol>` — it finds the file, extracts the definition, and returns refs, plus callers when a language server is available, in one call. Use specialized subcommands (cs implements, cs refs, cs callers) for specific needs. Do NOT use cs extract unless you already know the file path."
 ---
 
 # CodeSight (`cs`)
@@ -13,10 +13,10 @@ Use `cs` as the FIRST tool for any code question. Do not use `rg`, `grep`, `find
 
 ## Default: use `cs <symbol>`
 
-**Always start with `cs <symbol>`** — it finds the file, extracts the definition, and returns refs + callers in one call. You do NOT need to know the file path.
+**Always start with `cs <symbol>`** — it finds the file, extracts the definition, and returns refs, plus callers when a language server is available, in one call. You do NOT need to know the file path.
 
 ```bash
-cs storeSupplierDeleteList    # finds file, shows definition + refs + callers
+cs storeSupplierDeleteList    # finds file, shows definition + refs (+ callers with LSP)
 cs StartPageViewBean          # same — no file path needed
 ```
 

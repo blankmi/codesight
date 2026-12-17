@@ -22,7 +22,7 @@ No external services required for symbol, path, and text queries. LSP daemon rec
 `cs <query>` is the default retrieval front door. It classifies the query (symbol, path, text, or AST), fetches the definition via Tree-sitter, resolves references/callers/implementations via LSP in parallel, scores and ranks evidence, slices long definitions to fit an adaptive line budget, and returns LLM-facing Markdown — all in one call.
 
 ```bash
-cs Authenticate                       # symbol lookup + refs + callers
+cs Authenticate                       # symbol lookup + refs (+ callers with LSP)
 cs auth.Login --depth 2               # deeper caller expansion
 cs pkg/auth.go                        # path discovery
 cs "connection refused"               # text search
@@ -169,7 +169,7 @@ An index is removed only when its `root` marker is an absolute path whose hash i
 ### Unified query
 
 ```bash
-cs Authenticate                          # symbol + refs + callers
+cs Authenticate                          # symbol + refs (+ callers with LSP)
 cs Authenticate --depth 2 --budget large # deeper callers, more context
 cs pkg/auth.go                           # path discovery
 cs "connection refused"                  # text search
@@ -417,7 +417,7 @@ Agents generally need shell permission to run `cs`.
 
 **Codex**: add a project or user `prefix_rule` for `["cs"]`.
 
-**Antigravity CLI (`agy`)**: Antigravity documents no command allowlist, so `cs` commands are approved through its normal permission prompts.
+**Antigravity CLI (`agy`)**: review `cs` commands when Antigravity prompts for approval.
 
 `cs search` needs no network. It writes its index under `CODESIGHT_STATE_DIR` (default `~/.codesight`), so a sandbox must allow writes there.
 
