@@ -14,7 +14,7 @@ else
     LINUX_AMD64_CC  ?= zig cc -target x86_64-linux
 endif
 
-.PHONY: build clean test test-integration lint build-linux-amd64 build-darwin-amd64 build-darwin-arm64
+.PHONY: build clean test lint build-linux-amd64 build-darwin-amd64 build-darwin-arm64
 
 build:
 	mkdir -p $(BUILD_DIR)
@@ -22,9 +22,6 @@ build:
 
 test:
 	go test ./...
-
-test-integration:
-	./scripts/test-integration.sh
 
 lint:
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...

@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/url"
 	"os"
 	"os/exec"
@@ -18,19 +17,15 @@ import (
 	"time"
 
 	configpkg "codesight/pkg/config"
-	"codesight/pkg/embedding"
 	extractpkg "codesight/pkg/extract"
 	csignore "codesight/pkg/ignore"
 	"codesight/pkg/lsp"
 	"codesight/pkg/splitter"
-	"codesight/pkg/vectorstore"
 	"github.com/spf13/cobra"
 )
 
 const (
-	interactiveNetworkTimeout = 1 * time.Second
-	interactiveSearchTimeout  = 15 * time.Second
-	refsLSPShutdownTimeout    = 2 * time.Second
+	refsLSPShutdownTimeout = 2 * time.Second
 )
 
 func main() {
@@ -306,109 +301,6 @@ func configProjectPath(cmd *cobra.Command, args []string) (string, error) {
 	return resolveCommandTargetDir(path)
 }
 
-func newStore(cfg *configpkg.Config) (vectorstore.Store, error) {
-	switch cfg.DB.Type {
-	case "milvus":
-		return vectorstore.NewMilvusStore(cfg.DB.Address, cfg.DB.Token), nil
-	default:
-		return nil, fmt.Errorf("unsupported db type: %s", cfg.DB.Type)
-	}
-}
-
-func newEmbedder(cfg *configpkg.Config) embedding.Provider {
-	return embedding.NewOllamaClient(cfg.Embedding.OllamaHost, cfg.Embedding.Model, "")
-}
-
-func runWithTimeout(timeout time.Duration, action string, fn func(context.Context) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-
-	if err := fn(ctx); err != nil {
-		return wrapTimeoutError(action, timeout, err)
-	}
-	return nil
-}
-
-func wrapTimeoutError(action string, timeout time.Duration, err error) error {
-	if !isTimeoutError(err) {
-		return err
-	}
-
-	return fmt.Errorf(
-		"%s timed out after %s; network access may be blocked in this sandbox or the configured service may be unreachable: %w",
-		action,
-		timeout,
-		err,
-	)
-}
-
-// wrapVectorStoreConnectError adds agent-friendly guidance to Milvus/Ollama connection failures.
-func wrapVectorStoreConnectError(err error) error {
-	return wrapVectorStoreConnectErrorForConfig(currentConfig(), err)
-}
-
-func wrapVectorStoreConnectErrorForConfig(cfg *configpkg.Config, err error) error {
-	if err == nil {
-		return nil
-	}
-	return fmt.Errorf(
-		"cs: Milvus not reachable at %s. Set CODESIGHT_DB_ADDRESS or start Milvus: %w",
-		cfg.DB.Address, err,
-	)
-}
-
-func wrapEmbedderConnectErrorForConfig(cfg *configpkg.Config, err error) error {
-	if err == nil {
-		return nil
-	}
-	if !isEmbedderConnectError(err) {
-		return err
-	}
-	return fmt.Errorf(
-		"cs: Ollama not reachable at %s (model %s). Set CODESIGHT_OLLAMA_HOST or start Ollama: %w",
-		cfg.Embedding.OllamaHost, cfg.Embedding.Model, err,
-	)
-}
-
-func isEmbedderConnectError(err error) bool {
-	if err == nil {
-		return false
-	}
-	if isTimeoutError(err) {
-		return true
-	}
-
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
-		return true
-	}
-
-	var opErr *net.OpError
-	return errors.As(err, &opErr)
-}
-
-func isTimeoutError(err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
-		return true
-	}
-
-	var netErr net.Error
-	return errors.As(err, &netErr) && netErr.Timeout()
-}
-
-func capMaxInputChars(base, cap int) int {
-	if base <= 0 {
-		return cap
-	}
-	if cap <= 0 {
-		return base
-	}
-	if cap < base {
-		return cap
-	}
-	return base
-}
-
 func resolveProjectPath(path string) (string, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -419,22 +311,6 @@ func resolveProjectPath(path string) (string, error) {
 		return abs, nil // fall back to abs if symlink resolution fails
 	}
 	return resolved, nil
-}
-
-func detectGitCommit(path string) (string, error) {
-	absPath, err := resolveProjectPath(path)
-	if err != nil {
-		return "", fmt.Errorf("resolving path: %w", err)
-	}
-	out, err := exec.Command("git", "-C", absPath, "rev-parse", "HEAD").Output()
-	if err != nil {
-		return "", fmt.Errorf("detecting git commit: %w", err)
-	}
-	commit := strings.TrimSpace(string(out))
-	if commit == "" {
-		return "", fmt.Errorf("detecting git commit: empty result")
-	}
-	return commit, nil
 }
 
 func shouldWarmLSPOnIndex(cfg *configpkg.Config) bool {
