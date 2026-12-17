@@ -69,7 +69,7 @@ func Run(ctx context.Context, cfg Config) ([]VariantRanks, error) {
 				Query:           c.Query,
 				Limit:           Depth,
 				MaxLinesPerFile: 1,
-				Rank:            rank,
+				Rank:            &rank,
 			})
 			var paths []string
 			switch {

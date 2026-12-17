@@ -202,9 +202,8 @@ type parsedQuery struct {
 	// words are the split words of the literals, minus those a literal
 	// already covers.
 	words []string
-	// prefixes are stems matched as word prefixes; they take no part in line
-	// matching.
-	prefixes []string
+	// prefixes are stems matched as word prefixes.
+	prefixes []prefixTerm
 
 	plain map[string]int // lower-cased single-token terms -> bit index
 	infix []infixTerm    // literals that contain punctuation
@@ -213,6 +212,24 @@ type parsedQuery struct {
 type infixTerm struct {
 	lower string
 	bit   int
+}
+
+type prefixTerm struct {
+	stem string
+	bit  int
+}
+
+// addPrefixes adds stems that are matched as word prefixes, as far as the term
+// limit allows.
+func (q *parsedQuery) addPrefixes(stems []string) {
+	bit := len(q.literals) + len(q.words)
+	for _, stem := range stems {
+		if bit >= maxQueryTerms {
+			return
+		}
+		q.prefixes = append(q.prefixes, prefixTerm{stem: stem, bit: bit})
+		bit++
+	}
 }
 
 func hasTokenRune(s string) bool {
@@ -297,8 +314,8 @@ func (q parsedQuery) matchExpression() string {
 	for _, term := range terms {
 		parts = append(parts, quoteTerm(term))
 	}
-	for _, stem := range q.prefixes {
-		parts = append(parts, quoteTerm(stem)+"*")
+	for _, p := range q.prefixes {
+		parts = append(parts, quoteTerm(p.stem)+"*")
 	}
 	return strings.Join(parts, " OR ")
 }
@@ -309,20 +326,26 @@ func quoteTerm(term string) string {
 }
 
 // lineMatches returns how many distinct query terms occur in line. Plain terms
-// match whole tokens or words of compound identifiers; terms with punctuation
-// match as case-insensitive substrings.
+// match whole tokens or words of compound identifiers, stems match the start of
+// such a token or word; terms with punctuation match as case-insensitive
+// substrings.
 func (q parsedQuery) lineMatches(line string) int {
 	var hit uint64
-	eachToken(line, func(token string) {
-		lower := foldKey(token)
+	word := func(lower string) {
 		if bit, ok := q.plain[lower]; ok {
 			hit |= 1 << uint(bit)
 		}
+		for _, p := range q.prefixes {
+			if strings.HasPrefix(lower, p.stem) {
+				hit |= 1 << uint(p.bit)
+			}
+		}
+	}
+	eachToken(line, func(token string) {
+		word(foldKey(token))
 		if needsSplit(token) {
 			for _, part := range SplitWords(token) {
-				if bit, ok := q.plain[foldKey(part)]; ok {
-					hit |= 1 << uint(bit)
-				}
+				word(foldKey(part))
 			}
 		}
 	})

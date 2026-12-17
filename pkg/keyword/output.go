@@ -136,7 +136,11 @@ func firstTermIn(line string, q parsedQuery) string {
 	origin = append(origin, len(line))
 
 	text := string(lower)
-	for _, term := range q.terms() {
+	terms := q.terms()
+	for _, p := range q.prefixes {
+		terms = append(terms, p.stem)
+	}
+	for _, term := range terms {
 		lowerTerm := strings.ToLower(term)
 		if lowerTerm == "" {
 			continue

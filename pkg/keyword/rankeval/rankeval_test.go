@@ -74,12 +74,19 @@ func TestParseVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := keyword.RankOptions{Rewrite: keyword.RewriteStopWords, SourceDemotion: SourceDemotionFactor}
+	want := keyword.RankOptions{Rewrite: keyword.RewriteStopWords, SourceDemotion: keyword.DefaultSourceDemotion}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("v2+v4 = %+v, want %+v", got, want)
 	}
 	if zero, err := ParseVariant("v0"); err != nil || !reflect.DeepEqual(zero, keyword.RankOptions{}) {
 		t.Errorf("v0 = %+v, %v; want the zero options", zero, err)
+	}
+	def, err := ParseVariant(DefaultVariant)
+	if err != nil || !reflect.DeepEqual(def, keyword.DefaultRank()) {
+		t.Errorf("default = %+v, %v; want keyword.DefaultRank()", def, err)
+	}
+	if combo, err := ParseVariant("v2de+v4+v6"); err != nil || !reflect.DeepEqual(combo, keyword.DefaultRank()) {
+		t.Errorf("v2de+v4+v6 = %+v, %v; want keyword.DefaultRank()", combo, err)
 	}
 	for _, bad := range []string{"v9", "v1+v2", "v5a+v5b", ""} {
 		if _, err := ParseVariant(bad); err == nil {

@@ -29,8 +29,8 @@ type SearchOptions struct {
 	MaxLinesPerFile int
 	// Force hashes every file during the refresh that precedes the search.
 	Force bool
-	// Rank selects the ranking; the zero value is the default ranking.
-	Rank RankOptions
+	// Rank selects the ranking; nil selects DefaultRank.
+	Rank *RankOptions
 }
 
 // SearchResult is the outcome of Search.
@@ -51,15 +51,19 @@ type candidate struct {
 	content []byte
 }
 
-// Search refreshes the index, ranks files by BM25 and returns the top files
-// with their matched lines read from the current content.
+// Search refreshes the index, ranks files by BM25 (see DefaultRank) and
+// returns the top files with their matched lines read from the current content.
 //
 // Returned files are hashed again before display. A file that no longer
 // matches its indexed hash has its row invalidated, and the refresh and the
 // query run once more; if a file still differs after that, the search fails
 // with ErrChangedDuringSearch.
 func (ix *Index) Search(ctx context.Context, opts SearchOptions) (*SearchResult, error) {
-	q := parseRankedQuery(opts.Query, opts.Rank)
+	rank := DefaultRank()
+	if opts.Rank != nil {
+		rank = *opts.Rank
+	}
+	q := parseRankedQuery(opts.Query, rank)
 	if q.empty() {
 		return nil, ErrNoSearchableTerms
 	}
@@ -77,7 +81,7 @@ func (ix *Index) Search(ctx context.Context, opts SearchOptions) (*SearchResult,
 		}
 		result.Refresh.add(stats)
 
-		cands, err := ix.rankFiles(ctx, q, filter, limit, opts.Rank)
+		cands, err := ix.rankFiles(ctx, q, filter, limit, rank)
 		if err != nil {
 			return nil, err
 		}

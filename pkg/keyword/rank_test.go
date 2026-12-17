@@ -19,7 +19,12 @@ func rankCorpus(t *testing.T) *Index {
 	return openIndex(t, root)
 }
 
-func TestZeroRankOptionsKeepTheDefaultOrder(t *testing.T) {
+// ranked runs query with rank; the zero RankOptions is the plain ranking.
+func ranked(rank RankOptions) func(*SearchOptions) {
+	return func(o *SearchOptions) { o.Rank = &rank }
+}
+
+func TestZeroRankOptionsAreThePlainRanking(t *testing.T) {
 	ix := rankCorpus(t)
 	explicit := DefaultColumnWeights()
 	for _, query := range []string{
@@ -28,12 +33,15 @@ func TestZeroRankOptionsKeepTheDefaultOrder(t *testing.T) {
 		"connectionCount",
 		"pool_test",
 	} {
-		base := search(t, ix, query)
-		for _, rank := range []RankOptions{{}, {Weights: &explicit}} {
-			got := search(t, ix, query, func(o *SearchOptions) { o.Rank = rank })
-			if !reflect.DeepEqual(got.Files, base.Files) {
-				t.Errorf("Search(%q) with %+v = %v, want %v", query, rank, paths(got), paths(base))
-			}
+		base := search(t, ix, query, ranked(RankOptions{}))
+		got := search(t, ix, query, ranked(RankOptions{Weights: &explicit}))
+		if !reflect.DeepEqual(got.Files, base.Files) {
+			t.Errorf("Search(%q) with explicit weights = %v, want %v", query, paths(got), paths(base))
+		}
+		def := search(t, ix, query)
+		explicitDefault := search(t, ix, query, ranked(DefaultRank()))
+		if !reflect.DeepEqual(def.Files, explicitDefault.Files) {
+			t.Errorf("Search(%q) without Rank = %v, want DefaultRank %v", query, paths(def), paths(explicitDefault))
 		}
 	}
 }
@@ -42,11 +50,11 @@ func TestSourceDemotionPutsSourceBeforeTestsAndDocs(t *testing.T) {
 	ix := rankCorpus(t)
 	query := "reuse connection"
 
-	base := paths(search(t, ix, query))
+	base := paths(search(t, ix, query, ranked(RankOptions{})))
 	if base[0] == "pkg/pool/pool.go" {
 		t.Fatalf("corpus does not rank a test or doc file first by default: %v", base)
 	}
-	got := paths(search(t, ix, query, func(o *SearchOptions) { o.Rank.SourceDemotion = 0.1 }))
+	got := paths(search(t, ix, query, ranked(RankOptions{SourceDemotion: 0.1})))
 	if got[0] != "pkg/pool/pool.go" {
 		t.Fatalf("demoted ranking = %v, want pkg/pool/pool.go first", got)
 	}
@@ -60,10 +68,7 @@ func TestCoverageFirstPrefersFilesWithMoreDistinctTerms(t *testing.T) {
 	})
 	ix := openIndex(t, root)
 
-	if got := paths(search(t, ix, "alpha beta")); got[0] != "both.txt" {
-		t.Logf("default order already puts both.txt first: %v", got)
-	}
-	got := paths(search(t, ix, "alpha beta gamma", func(o *SearchOptions) { o.Rank.CoverageFirst = true }))
+	got := paths(search(t, ix, "alpha beta gamma", ranked(RankOptions{CoverageFirst: true})))
 	if !reflect.DeepEqual(got, []string{"both.txt", "many.txt"}) {
 		t.Fatalf("coverage-first order = %v", got)
 	}
@@ -77,11 +82,11 @@ func TestColumnWeightsChangeTheOrder(t *testing.T) {
 	})
 	ix := openIndex(t, root)
 
-	if got := paths(search(t, ix, "widget")); got[0] != "widget.txt" {
+	if got := paths(search(t, ix, "widget", ranked(RankOptions{}))); got[0] != "widget.txt" {
 		t.Fatalf("default order = %v, want the path match first", got)
 	}
 	body := ColumnWeights{Path: 0.01, Body: 10, Identifiers: 1}
-	got := paths(search(t, ix, "widget", func(o *SearchOptions) { o.Rank.Weights = &body }))
+	got := paths(search(t, ix, "widget", ranked(RankOptions{Weights: &body})))
 	if got[0] != "other.txt" {
 		t.Fatalf("body-weighted order = %v, want other.txt first", got)
 	}
@@ -93,14 +98,19 @@ func TestStemPrefixesMatchWordForms(t *testing.T) {
 	ix := openIndex(t, root)
 
 	query := "how do clients reuse connections"
-	if res := search(t, ix, query); hasPath(res, "pool.txt") {
-		t.Fatalf("default search unexpectedly matches the word form: %v", paths(res))
+	if res := search(t, ix, query, ranked(RankOptions{})); hasPath(res, "pool.txt") {
+		t.Fatalf("plain search unexpectedly matches the word form: %v", paths(res))
 	}
-	res := search(t, ix, query, func(o *SearchOptions) { o.Rank.StemPrefixes = true })
+	stem := RankOptions{StemPrefixes: true}
+	res := search(t, ix, query, ranked(stem))
 	if !hasPath(res, "pool.txt") {
 		t.Fatalf("stem search = %v, want pool.txt", paths(res))
 	}
-	if res := search(t, ix, "reuse", func(o *SearchOptions) { o.Rank.StemPrefixes = true }); hasPath(res, "pool.txt") {
+	// The matched line is shown, not just the path.
+	if f := res.Files[0]; f.PathOnly || len(f.Lines) != 1 || f.Lines[0].Line != 1 {
+		t.Fatalf("stem hit = %+v, want its matching line", f)
+	}
+	if res := search(t, ix, "reuse", ranked(stem)); hasPath(res, "pool.txt") {
 		t.Fatalf("a single word query was stemmed: %v", paths(res))
 	}
 }
@@ -165,5 +175,33 @@ func TestIsDemotedSource(t *testing.T) {
 		if isDemotedSource(p) {
 			t.Errorf("isDemotedSource(%q) = true", p)
 		}
+	}
+}
+
+// TestDefaultRankingOrder locks the order of the default ranking on a small
+// corpus: stop words do not pull in files that only share them with the query,
+// and a source file ranks before the test and the doc that match it more often.
+func TestDefaultRankingOrder(t *testing.T) {
+	testEnv(t)
+	files := map[string]string{
+		"pkg/lsp/lifecycle.go":      "package lsp\n\n// Ensure reuses a running server through the daemon.\nfunc Ensure() {}\n",
+		"pkg/lsp/lifecycle_test.go": "func TestEnsure() {\n// reuse a running server through the daemon\n// reuse a running server\n}\n",
+		"docs/plan.md":              "the daemon will reuse a running server\n",
+		"notes/the.txt":             "how does the and the of how does the of the and\n",
+	}
+	for i := 0; i < 30; i++ {
+		files["pkg/filler/f"+letters(i)+".go"] = "package filler\n\n// does the work of the thing and how it is done\nfunc F() {}\n"
+	}
+	ix := openIndex(t, newRoot(t, files))
+
+	query := "how does the daemon reuse a running server"
+	plain := paths(search(t, ix, query, ranked(RankOptions{})))
+	if plain[0] != "pkg/lsp/lifecycle_test.go" || !strings.Contains(strings.Join(plain, ","), "notes/the.txt") {
+		t.Fatalf("plain ranking = %v, want the test first and the stop-word file among the hits", plain)
+	}
+	got := paths(search(t, ix, query))
+	want := []string{"pkg/lsp/lifecycle.go", "pkg/lsp/lifecycle_test.go", "docs/plan.md"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("default ranking = %v, want %v", got, want)
 	}
 }

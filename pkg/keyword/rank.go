@@ -8,10 +8,14 @@ import (
 	"strings"
 )
 
-// RankOptions selects how Search orders files. The zero value is the default
+// DefaultSourceDemotion is the score factor of test, doc and generated files in
+// the default ranking.
+const DefaultSourceDemotion = 0.5
+
+// RankOptions selects how Search orders files. The zero value is the plain
 // ranking: every query term ORed, ordered by bm25 with the column weights of
-// this package, ties broken by path. Every other field is an alternative that
-// can be measured against it.
+// this package, ties broken by path. The other fields are alternatives that
+// can be measured against it; DefaultRank is the combination Search uses.
 type RankOptions struct {
 	// Weights replaces the default bm25 column weights when set.
 	Weights *ColumnWeights
@@ -28,6 +32,19 @@ type RankOptions struct {
 	// SourceDemotion, when in (0, 1), multiplies the score of test, doc and
 	// generated files by this factor.
 	SourceDemotion float64
+}
+
+// DefaultRank is the ranking Search uses when SearchOptions.Rank is nil. On the
+// evaluation cases (see package rankeval) it beat the plain ranking on held-out
+// queries: natural-language queries lose English and German stop words and
+// also match the prefix stems of their words, and test, doc and generated files
+// rank below source files with a similar match.
+func DefaultRank() RankOptions {
+	return RankOptions{
+		Rewrite:        RewriteStopWordsDE,
+		StemPrefixes:   true,
+		SourceDemotion: DefaultSourceDemotion,
+	}
 }
 
 // ColumnWeights are the bm25 weights of the path, body and identifiers columns.
@@ -76,7 +93,7 @@ func parseRankedQuery(query string, rank RankOptions) parsedQuery {
 		q = parseQuery(query)
 	}
 	if rank.StemPrefixes && isNaturalLanguage(query) {
-		q.prefixes = stemPrefixes(strings.Fields(rewritten))
+		q.addPrefixes(stemPrefixes(strings.Fields(rewritten)))
 	}
 	return q
 }

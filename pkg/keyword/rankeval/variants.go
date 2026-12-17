@@ -8,9 +8,9 @@ import (
 	"codesight/pkg/keyword"
 )
 
-// components are the named ranking alternatives. A variant name is one
-// component or several joined with "+", which are applied together:
-// "v2+v4" removes stop words and demotes tests and docs.
+// components are the named ranking alternatives, v0 being the plain ranking. A
+// variant name is one component or several joined with "+", which are applied
+// together: "v2+v4" removes stop words and demotes tests and docs.
 var components = map[string]func(*keyword.RankOptions) error{
 	"v0": func(*keyword.RankOptions) error { return nil },
 	"v1": func(o *keyword.RankOptions) error { return setRewrite(o, keyword.RewriteStripLead) },
@@ -22,7 +22,7 @@ var components = map[string]func(*keyword.RankOptions) error{
 		return nil
 	},
 	"v4": func(o *keyword.RankOptions) error {
-		o.SourceDemotion = SourceDemotionFactor
+		o.SourceDemotion = keyword.DefaultSourceDemotion
 		return nil
 	},
 	"v5a": weights(5, 1, 3),
@@ -34,9 +34,6 @@ var components = map[string]func(*keyword.RankOptions) error{
 		return nil
 	},
 }
-
-// SourceDemotionFactor is the score multiplier of the v4 variant.
-const SourceDemotionFactor = 0.5
 
 func setRewrite(o *keyword.RankOptions, r keyword.QueryRewrite) error {
 	if o.Rewrite != keyword.RewriteNone {
@@ -56,8 +53,14 @@ func weights(path, body, identifiers float64) func(*keyword.RankOptions) error {
 	}
 }
 
-// ParseVariant resolves a variant name such as "v0" or "v2+v4".
+// DefaultVariant names the ranking Search uses when none is selected.
+const DefaultVariant = "default"
+
+// ParseVariant resolves a variant name such as "v0", "v2+v4" or "default".
 func ParseVariant(name string) (keyword.RankOptions, error) {
+	if name == DefaultVariant {
+		return keyword.DefaultRank(), nil
+	}
 	var opts keyword.RankOptions
 	for _, part := range strings.Split(name, "+") {
 		apply, ok := components[strings.TrimSpace(part)]
