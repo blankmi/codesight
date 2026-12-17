@@ -786,11 +786,48 @@ func (d *daemonRuntime) touchActivity(now time.Time) {
 	if err != nil {
 		return
 	}
+	if !d.ownsStateForWriteBack(&state) {
+		return
+	}
 	state.LastUsedUnixNano = now.UnixNano()
 	if err := writeStateFile(d.config.StatePath, state); err != nil {
 		return
 	}
 	d.lastStatePersist.Store(now.UnixNano())
+}
+
+// daemonProcessStartIDLookup resolves a process start ID. It is a variable so
+// tests can force unsupported platforms, lookup errors and specific IDs.
+var daemonProcessStartIDLookup = processStartID
+
+// ownsStateForWriteBack reports whether the daemon may write state back to the
+// state file it just read. The daemon writes back a copy it read earlier, so it
+// must never write a state that describes another process (a stale file from a
+// previous daemon) or erase a process start ID that Ensure backfilled in the
+// meantime. A blank start ID is replaced with the daemon's own so the write
+// cannot drop it; with an unsupported platform it stays blank as before. A
+// failed own-ID lookup skips the write whenever an ID has to be compared or
+// filled in.
+func (d *daemonRuntime) ownsStateForWriteBack(state *lifecycleState) bool {
+	ownPID := os.Getpid()
+	if state.PID != ownPID {
+		return false
+	}
+
+	ownStartID, lookupErr := daemonProcessStartIDLookup(ownPID)
+	recorded := strings.TrimSpace(state.DaemonProcessStartID)
+	if recorded == "" {
+		switch {
+		case errors.Is(lookupErr, errProcessIdentityUnsupported):
+			return true
+		case lookupErr != nil:
+			return false
+		}
+		state.DaemonProcessStartID = ownStartID
+		return true
+	}
+
+	return lookupErr == nil && recorded == strings.TrimSpace(ownStartID)
 }
 
 func (d *daemonRuntime) cleanup() {
