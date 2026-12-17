@@ -1,0 +1,231 @@
+{
+  "source": "codesight 50ea893bb7aa68dc5a597769809a6d59a1dd4535",
+  "cases": [
+    {
+      "id": "concept-01",
+      "query": "how does the lsp daemon reuse an already running language server instead of starting a new one",
+      "expected": [
+        "pkg/lsp/lifecycle.go",
+        "pkg/lsp/daemon_client.go"
+      ],
+      "kind": "conceptual",
+      "split": "tune",
+      "rationale": "Lifecycle.Ensure reads the state file, checks process identity and socket health and returns a reused lease; DaemonConnector.Connect drives Ensure and dials the socket."
+    },
+    {
+      "id": "concept-02",
+      "query": "where are ignore rules applied when walking files",
+      "expected": [
+        "pkg/walker.go",
+        "pkg/ignore/matcher.go"
+      ],
+      "kind": "conceptual",
+      "split": "heldout",
+      "rationale": "WalkFiles/ScanFiles call matcher.MatchesRelative to skip ignored dirs and files; the Matcher loading .gitignore/.csignore lives in pkg/ignore/matcher.go."
+    },
+    {
+      "id": "concept-03",
+      "query": "what error does cs callers print when the language server binary is missing",
+      "expected": [
+        "pkg/lsp/callers.go",
+        "cmd/cs/lsp_runtime.go"
+      ],
+      "kind": "conceptual",
+      "split": "tune",
+      "rationale": "formatMissingCallersLSPError builds the 'LSP required but X not found. Install: ...' message; executeCallersCommand does the LookPath check and fails fast via callersMissingLSPError."
+    },
+    {
+      "id": "concept-04",
+      "query": "how does the keyword index notice an edit that kept the same file size and modification time",
+      "expected": [
+        "pkg/keyword/refresh.go",
+        "pkg/keyword/search.go"
+      ],
+      "kind": "conceptual",
+      "split": "heldout",
+      "rationale": "refreshTx rehashes files whose mtime falls within racyWindow of the last scan; Search re-hashes result files before display and retries once."
+    },
+    {
+      "id": "concept-05",
+      "query": "which directory is the keyword index keyed on when cs runs from a subdirectory",
+      "expected": [
+        "cmd/cs/keyword_commands.go"
+      ],
+      "kind": "conceptual",
+      "split": "tune",
+      "rationale": "keywordRoot picks the .codesight project root, else the nearest .git ancestor (findGitRoot), else the target directory."
+    },
+    {
+      "id": "concept-06",
+      "query": "how does the unified query decide whether the input is a symbol, a file path or free text",
+      "expected": [
+        "pkg/engine/router.go"
+      ],
+      "kind": "conceptual",
+      "split": "heldout",
+      "rationale": "Classify holds the deterministic intent heuristics (separator/extension -> path, quotes -> text, identifier -> symbol)."
+    },
+    {
+      "id": "concept-07",
+      "query": "how are request ids of several clients kept apart when they share one language server process",
+      "expected": [
+        "pkg/lsp/daemon_unix.go"
+      ],
+      "kind": "conceptual",
+      "split": "tune",
+      "rationale": "daemonRuntime.remapRequest assigns daemon-global ids in a pending map and routeResponse maps them back to the originating client."
+    },
+    {
+      "id": "doc-01",
+      "query": "test that two searches racing to build a fresh index only build it once",
+      "expected": [
+        "pkg/keyword/refresh_test.go"
+      ],
+      "kind": "test_or_doc",
+      "split": "heldout",
+      "rationale": "TestCompetingFirstSearchesBuildOnce is the spec of this behaviour; no source file states it."
+    },
+    {
+      "id": "doc-02",
+      "query": "AGENTS.md template with the cs cheatsheet and rules for agents",
+      "expected": [
+        "TPL_AGENTS.md",
+        "TPL_CLAUDE.md",
+        "TPL_GEMINI.md"
+      ],
+      "kind": "test_or_doc",
+      "split": "tune",
+      "rationale": "TPL_AGENTS.md is the template users copy into AGENTS.md (TPL_CLAUDE.md/TPL_GEMINI.md are identical copies for other agents). The three templates are identical, so any of them counts."
+    },
+    {
+      "id": "doc-03",
+      "query": "docker warm reuse of lsp daemons with a mounted state directory",
+      "expected": [
+        "README.md"
+      ],
+      "kind": "test_or_doc",
+      "split": "heldout",
+      "rationale": "README 'Docker and container runtime model' / 'Warm reuse' section documents mounting CODESIGHT_STATE_DIR."
+    },
+    {
+      "id": "doc-04",
+      "query": "test that stopping a daemon does not kill an unrelated process that reused its pid",
+      "expected": [
+        "pkg/lsp/lifecycle_process_identity_test.go"
+      ],
+      "kind": "test_or_doc",
+      "split": "tune",
+      "rationale": "TestLifecycleStopDoesNotKillLegacyLiveUnrelatedProcess / ...MismatchedStrongIdentityProcess specify this."
+    },
+    {
+      "id": "doc-05",
+      "query": "test that a linked git worktree gets its own keyword index root",
+      "expected": [
+        "cmd/cs/keyword_root_test.go"
+      ],
+      "kind": "test_or_doc",
+      "split": "heldout",
+      "rationale": "TestKeywordRootOfALinkedWorktreeIsItsOwn specifies the .git-file worktree case."
+    },
+    {
+      "id": "ident-01",
+      "query": "NormalizeRefKind",
+      "expected": [
+        "pkg/lsp/refs.go"
+      ],
+      "kind": "identifier",
+      "split": "tune",
+      "rationale": "Defined in refs.go; README.md and the agent-skills reference.md mention it more often (as a docker example symbol)."
+    },
+    {
+      "id": "ident-02",
+      "query": "NewMatcher",
+      "expected": [
+        "pkg/ignore/matcher.go"
+      ],
+      "kind": "identifier",
+      "split": "heldout",
+      "rationale": "Defined in pkg/ignore/matcher.go; called from ~10 files and 40 times in matcher_test.go."
+    },
+    {
+      "id": "ident-03",
+      "query": "lombok javaagent",
+      "expected": [
+        "cmd/cs/lsp_java_lombok.go"
+      ],
+      "kind": "identifier",
+      "split": "tune",
+      "rationale": "javaLombokAgentArgs/findLombokJar detect Lombok and build the -javaagent jdtls argument."
+    },
+    {
+      "id": "ident-04",
+      "query": "RenderMarkdown",
+      "expected": [
+        "pkg/engine/render.go"
+      ],
+      "kind": "identifier",
+      "split": "heldout",
+      "rationale": "Defined in render.go; used more often across seven engine test files."
+    },
+    {
+      "id": "ident-05",
+      "query": "PrimeClientWorkspace",
+      "expected": [
+        "pkg/lsp/workspace_prime.go"
+      ],
+      "kind": "identifier",
+      "split": "tune",
+      "rationale": "Defined in workspace_prime.go; workspace_prime_test.go references it more often."
+    },
+    {
+      "id": "topic-01",
+      "query": "grep fallback for references",
+      "expected": [
+        "pkg/lsp/refs.go"
+      ],
+      "kind": "topical",
+      "split": "heldout",
+      "rationale": "RefsEngine.Find falls back to grepFallbackSearcher when LSP is unavailable and adds the grep-based precision note."
+    },
+    {
+      "id": "topic-02",
+      "query": "snippet truncation",
+      "expected": [
+        "pkg/snippet/snippet.go"
+      ],
+      "kind": "topical",
+      "split": "tune",
+      "rationale": "Bound cuts matched lines to MaxRunes around the match with ellipses."
+    },
+    {
+      "id": "topic-03",
+      "query": "line budget allocation for definition references and callers",
+      "expected": [
+        "pkg/engine/budget.go"
+      ],
+      "kind": "topical",
+      "split": "heldout",
+      "rationale": "ComputeBudget and allocate split the total line budget into definition/references/callers/meta shares."
+    },
+    {
+      "id": "topic-04",
+      "query": "binary and oversized files skipped during indexing",
+      "expected": [
+        "pkg/keyword/refresh.go"
+      ],
+      "kind": "topical",
+      "split": "tune",
+      "rationale": "readForIndex sniffs for NUL bytes and enforces MaxFileBytes, counting such files as Skipped."
+    },
+    {
+      "id": "topic-05",
+      "query": "class outline with member signatures",
+      "expected": [
+        "pkg/engine/outliner.go"
+      ],
+      "kind": "topical",
+      "split": "heldout",
+      "rationale": "OutlineClassDefinition/extractMembers render a class signature plus member outline for class-like definitions."
+    }
+  ]
+}
