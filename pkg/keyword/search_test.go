@@ -462,3 +462,43 @@ func TestListIndexesKeepsTheRootMarkerExactly(t *testing.T) {
 		t.Errorf("a live worktree whose name ends in a space is reported as an orphan")
 	}
 }
+
+func TestFirstTermInSurvivesCaseFoldingThatChangesByteLengths(t *testing.T) {
+	const kelvin, dotI, sharpS, barA = "K", "İ", "ẞ", "Ⱥ"
+	for _, tc := range []struct {
+		name, line, query, want string
+	}{
+		{"kelvin sign query against ascii line", "k", kelvin, "k"},
+		{"kelvin sign in the line", "a " + kelvin + " b", "k", kelvin},
+		{"dotted capital I query", "i", dotI, "i"},
+		{"dotted capital I in the line", "x " + dotI + " y", "y", "y"},
+		{"capital sharp s query", "ß", sharpS, "ß"},
+		{"capital sharp s in the line", "a " + sharpS + " b", "b", "b"},
+		// A rune that grows (2 to 3 bytes) and one that shrinks (2 to 1) keep
+		// the line length but move every offset after them.
+		{"offsets shifted by growing and shrinking runes", barA + " target " + dotI, "target", "target"},
+		{"shrinking rune before the match", dotI + " target", "target", "target"},
+		{"no match", "plain text", "absent", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := firstTermIn(tc.line, parseQuery(tc.query))
+			if got != tc.want {
+				t.Fatalf("firstTermIn(%q, %q) = %q, want %q", tc.line, tc.query, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSearchDoesNotPanicOnCaseFoldedTerms(t *testing.T) {
+	testEnv(t)
+	root := newRoot(t, map[string]string{
+		"plain.txt": "k\n",
+		"mixed.txt": "Ⱥ target İ\n",
+	})
+	ix := openIndex(t, root)
+	for _, query := range []string{"K", "İ", "ẞ", "target"} {
+		if _, err := ix.Search(context.Background(), SearchOptions{Query: query, Limit: 10}); err != nil && !errors.Is(err, ErrNoSearchableTerms) {
+			t.Errorf("Search(%q): %v", query, err)
+		}
+	}
+}

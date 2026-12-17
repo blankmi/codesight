@@ -3,6 +3,8 @@ package keyword
 import (
 	"sort"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"codesight/pkg/extract"
 	"codesight/pkg/snippet"
@@ -112,15 +114,30 @@ func renderFile(c candidate, q parsedQuery, maxLines int) FileResult {
 }
 
 // firstTermIn returns the text of line that matches the first query term found
-// in it, so the snippet window can be centered on it.
+// in it, so the snippet window can be centered on it. The comparison is
+// case-insensitive; lowering a rune can change its byte length (U+212A KELVIN
+// SIGN is three bytes, its lowercase one), so offsets in the lowered text are
+// mapped back to the original line rune by rune.
 func firstTermIn(line string, q parsedQuery) string {
-	lower := strings.ToLower(line)
-	if len(lower) != len(line) {
-		return "" // case mapping changed byte offsets; fall back to the head
+	lower := make([]byte, 0, len(line))
+	origin := make([]int, 0, len(line)+1) // lowered byte offset -> start of its source rune
+	for start, r := range line {
+		n := len(lower)
+		lower = utf8.AppendRune(lower, unicode.ToLower(r))
+		for ; n < len(lower); n++ {
+			origin = append(origin, start)
+		}
 	}
+	origin = append(origin, len(line))
+
+	text := string(lower)
 	for _, term := range q.terms() {
-		if i := strings.Index(lower, strings.ToLower(term)); i >= 0 {
-			return line[i : i+len(term)]
+		lowerTerm := strings.ToLower(term)
+		if lowerTerm == "" {
+			continue
+		}
+		if i := strings.Index(text, lowerTerm); i >= 0 {
+			return line[origin[i]:origin[i+len(lowerTerm)]]
 		}
 	}
 	return ""
