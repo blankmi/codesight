@@ -224,7 +224,8 @@ func reapDaemonProcessGroup(t *testing.T, lifecycle *Lifecycle, workspace string
 
 	startID, err := processStartID(pid)
 	if err != nil {
-		_ = killProcessGroup(pid)
+		// The daemon identity cannot be verified, so do not kill by PID.
+		_ = lifecycle.Stop(workspace, "go")
 		t.Fatalf("processStartID(%d) returned error: %v", pid, err)
 	}
 
