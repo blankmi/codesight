@@ -171,9 +171,6 @@ cs lsp cleanup
 
 ## Supported Languages
 
-**AST-aware chunking**:
-- Go, TypeScript, JavaScript, Python, Java, Rust, C, C++
-
 **Symbol extraction**:
 - Go, TypeScript, JavaScript, Python, Java, Rust, C++, XML, HTML
 
