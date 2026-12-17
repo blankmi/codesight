@@ -36,55 +36,56 @@ cs Authenticate --path ./pkg/auth
 - `--mode auto|symbol|text|ast|path` — override query classification (default auto)
 - `-v, --verbose` — also print ranking scores and reasons
 
-Path queries return the same outline as `cs list`. Each reference list names its source: `lsp` results are semantic, `grep` results are text matches. A query that finds nothing, or a path with no outline, prints a miss report (with the outcome of the text and semantic steps) and exits with status 1. `No Definition` means text matches only; it exits 0 and the matches need verifying.
+Path queries return the same outline as `cs list`. Each reference list names its source: `lsp` results are semantic, `grep` results are text matches, `keyword` results are files ranked by the words of the query (used when a text query has no literal match; it builds or refreshes the local index first). A query that finds nothing, or a path with no outline, prints a miss report (with the outcome of the text and keyword steps) and exits with status 1. `No Definition` means the definition lookup failed and only fallback matches are shown; the `source:` label says whether they are grep text matches or keyword-ranked files. It exits 0 and the matches need verifying.
 
 ### `cs search <query>`
 
-Semantic discovery over indexed code.
+Keyword search over the local index of the worktree. No server is needed. The index is built on the first search and reconciled with the working tree on every search, so edits, branch switches and other worktrees need no manual step. Each result is a file with its matched line ranges, the enclosing symbol where the language is supported, and the matched lines; a file that matched only on its path is shown as `(path match)` with no snippet. Results are labelled `source: keyword`.
 
 ```bash
 # Basic discovery
 cs search "authentication middleware"
 
-# Search with path context
-cs search "database connection" --path /path/to/repo
+# Only show results under a path
+cs search "database connection" --path ./pkg/db
 
 # Filter by file extensions
-cs search "error handling" --path /path/to/repo --ext .go,.ts
+cs search "error handling" --ext .go,.ts
 
-# Limit number of results
-cs search "retry logic" --path /path/to/repo --limit 5
+# Limit number of files
+cs search "retry logic" --limit 5
 ```
+
+`--path` and `--ext` filter the ranked results; they never narrow what is indexed. Exit status is 1 when nothing matches, or when the working tree cannot be read completely (the error is printed; old results are never returned). Known limit: an edit that keeps a file's size and modification time and adds new terms is found only after `cs index --force`.
 
 ### `cs status [path]`
 
-Check whether the semantic index exists and whether it is stale.
+Show the index file, file count, skipped count, size and last refresh of this worktree, and the indexes of other worktrees under the state directory (orphans are flagged). It never creates an index.
 
 ```bash
-cs status /path/to/repo
+cs status
 ```
 
-### `cs index <path>`
+### `cs index [path]`
 
-Build or refresh the semantic index used by `cs search`.
+Optional warm-up: build or refresh the keyword index and print what the refresh did. `cs search` does this by itself.
 
 ```bash
-# Index with explicit metadata
-cs index /path/to/repo --branch main --commit abc123
+# Build or refresh the index of the current worktree
+cs index
 
-# Index current repo
-cs index /path/to/repo
-
-# Force re-index even if up to date
-cs index /path/to/repo --force
+# Hash every file, not only those whose size or modification time changed
+cs index --force
 ```
+
+The `--branch` and `--commit` flags were removed; the index records neither.
 
 ### `cs clear [path]`
 
-Remove the semantic index for a repository. This is destructive.
+Delete the local index of this worktree only. It never touches other worktrees' indexes or any remote store. It reports and exits 0 if there is no index.
 
 ```bash
-cs clear /path/to/repo
+cs clear
 ```
 
 ### `cs extract -f <file-or-dir> -s <symbol>`
@@ -181,15 +182,15 @@ cs Authenticate --depth 2 --budget large
 cs "connection refused"
 
 # Search for authentication logic
-cs status .
-cs index . --branch main --commit "$(git rev-parse HEAD)"
-cs search "JWT token validation and refresh" --path .
+cs status
+cs index
+cs search "JWT token validation and refresh"
 
 # Find database migrations in Python files
-cs search "database schema migration" --path . --ext .py
+cs search "database schema migration" --ext .py
 
 # Look for error handling in Go code
-cs search "error wrapping and context" --path . --ext .go --limit 20
+cs search "error wrapping and context" --ext .go --limit 20
 
 # Extract one symbol instead of reading the whole file
 cs extract -f ./pkg/lsp/refs.go -s NormalizeRefKind

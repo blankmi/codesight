@@ -29,7 +29,7 @@ cs StartPageViewBean          # same — no file path needed
 | All references to a symbol | `cs refs <symbol>` |
 | Caller chain (who calls X) | `cs callers <symbol> --depth 2` |
 | Re-extract from a KNOWN file path | `cs extract -f <file> -s <symbol>` |
-| Conceptual / architectural question | `cs search "<question>" --path .` |
+| Conceptual / architectural question | `cs search "<question>"` |
 | Need more context on a symbol | `cs <symbol> --depth 2 --budget large` |
 | Fast syntax-error feedback for one or more files | `cs check <path> [path...]` |
 
@@ -43,8 +43,8 @@ cs output is budgeted. After each call:
 
 1. READ the result, and note what each part guarantees:
    - Definitions and `cs list` outlines are tree-sitter syntactic matches. An outline lists top-level or selected declarations, not every nested one, and with several same-named definitions `cs` cannot tell which one you mean: verify when the result is ambiguous.
-   - References with `source: grep` are text matches, not semantic references; `source: lsp` references are semantic when the language server is available.
-   - Exit status 1 (`No Matches`, `Path Not Found`, `No Exact Symbol`, no outline) means nothing was found; an `unavailable` search step means it was not fully searched. Verify with `rg` or a file read before concluding something does not exist. `No Definition` exits 0 and means text matches only: verify them.
+   - References with `source: grep` are text matches, not semantic references; `source: lsp` references are semantic when the language server is available; `source: keyword` results are files ranked by the words of the query (matched lines, or `path match`), not definitions or references.
+   - Exit status 1 (`No Matches`, `Path Not Found`, `No Exact Symbol`, no outline) means nothing was found; an `unavailable` search step means it was not fully searched. Verify with `rg` or a file read before concluding something does not exist. `No Definition` exits 0 and means the definition lookup failed and only fallback matches are shown (the `source:` label says whether they are grep text matches or keyword-ranked files): verify them.
 2. ANSWER the question if the result is sufficient. Do NOT make another cs call.
 3. Only make a follow-up call if the result says `not_found` or `ambiguous`, or you need a DIFFERENT symbol.
 
@@ -66,6 +66,6 @@ Do NOT:
 
 Use `rg` or file reads ONLY when:
 - cs returns `not_found` or `ambiguous`
-- cs exits 1, labels the result as text matches only (`No Definition`), or reports an unavailable step
+- cs exits 1, labels the result as fallback matches only (`No Definition`), or reports an unavailable step
 - cs output explicitly says to use shell tools
 - You need non-code files (configs, logs, docs)
