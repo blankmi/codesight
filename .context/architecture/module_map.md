@@ -7,9 +7,9 @@
 | Module/Path | Role | Approx files | Tests | Notes | Source |
 |---|---|---:|---:|---|---|
 | `cmd/cs` | CLI entrypoint and command wiring | 6 | 5 | `main.go` is main hotspot (817 lines) | observed |
-| `pkg` | Ignore-aware file walker (`WalkFiles`) and the strict `ScanFiles` the keyword index uses | 2 | 1 | `walker.go` only | observed |
+| `pkg` | Strict ignore-aware file scan (`ScanFiles`) used by the keyword index | 2 | 1 | `walker.go` only | observed |
 | `pkg/keyword` | Local keyword index: SQLite FTS5 storage, refresh, BM25 search | 18 | 7 | Local file per worktree under the state dir; no network | observed |
-| `pkg/splitter` | AST/fallback chunking + language mapping | 5 | 2 | Shared across engine + LSP | observed |
+| `pkg/splitter` | Language mapping + tree-sitter grammar lookup | 5 | 2 | Shared across engine + LSP | observed |
 | `pkg/ignore` | Unified ignore matcher + fingerprinting | 2 | 1 | Shared across index/search/extract/lsp | observed |
 | `pkg/extract` | Symbol extraction engine (`raw`/`json`) | 8 | 1 | Tree-sitter multi-language extraction | observed |
 | `pkg/lsp` | LSP registry/lifecycle/client/refs/callers/implements | 16 | 7 | Navigation subsystem with external LS deps | observed |

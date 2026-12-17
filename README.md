@@ -372,11 +372,11 @@ pkg/
 ├── config/            Config loading, precedence, and provenance
 ├── keyword/           Local keyword index: SQLite FTS5 storage, refresh, BM25 search
 ├── snippet/           Bounds the width of matched lines before display
-├── splitter/          AST-aware and fallback chunking
+├── splitter/          Language names and tree-sitter grammars by file extension
 ├── extract/           Symbol extraction engine
 ├── lsp/               Navigation engines and daemon lifecycle
 ├── ignore/            .gitignore + .csignore matching
-└── walker.go          Ignore-aware filesystem traversal, including the strict scan the keyword index uses
+└── walker.go          Strict, ignore-aware file scan used by the keyword index
 ```
 
 Packages live under `pkg/`, not `internal/`, so other tools can import codesight as a library.
