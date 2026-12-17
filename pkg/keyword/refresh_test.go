@@ -475,7 +475,7 @@ func TestSearchFailsVisiblyWhenTheIndexStaysLocked(t *testing.T) {
 	if _, err := conn.ExecContext(context.Background(), "BEGIN IMMEDIATE"); err != nil {
 		t.Fatalf("BEGIN IMMEDIATE: %v", err)
 	}
-	defer conn.ExecContext(context.Background(), "ROLLBACK")
+	defer func() { _, _ = conn.ExecContext(context.Background(), "ROLLBACK") }()
 
 	waiter := openIndex(t, root, func(o *Options) { o.LockTimeout = 300 * time.Millisecond })
 	start := time.Now()
