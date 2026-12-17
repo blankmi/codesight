@@ -26,6 +26,25 @@ type Status struct {
 	LastRefresh      time.Time
 	FormatVersion    string
 	TokenizerVersion string
+
+	// Page figures of the database file alone (the WAL is not counted).
+	// FreePages are pages SQLite keeps on its freelist and reuses before it
+	// grows the file; they are not a promise that the file would shrink.
+	PageSize  int64
+	PageCount int64
+	FreePages int64
+}
+
+// ReusableBytes is the space of the freelist pages: freelist_count x page_size.
+func (s Status) ReusableBytes() int64 { return s.FreePages * s.PageSize }
+
+// ReusablePercent is the share of the database's pages that are on the
+// freelist: freelist_count / page_count, in percent.
+func (s Status) ReusablePercent() float64 {
+	if s.PageCount <= 0 {
+		return 0
+	}
+	return float64(s.FreePages) / float64(s.PageCount) * 100
 }
 
 // ReadStatus reports on the index at opts.Root without creating it.
@@ -45,7 +64,9 @@ func ReadStatus(opts Options) (Status, error) {
 	if timeout <= 0 {
 		timeout = DefaultLockTimeout
 	}
-	db, err := sql.Open("sqlite", dsn(loc.dbPath, timeout, false))
+	// query_only makes the connection refuse writes, so reading the status can
+	// never change the index.
+	db, err := sql.Open("sqlite", dsn(loc.dbPath, timeout, false)+"&_pragma=query_only(1)")
 	if err != nil {
 		return st, fmt.Errorf("open index: %w", err)
 	}
@@ -68,6 +89,16 @@ func (ix *Index) Status(ctx context.Context) (Status, error) {
 func fillStatus(ctx context.Context, db *sql.DB, st *Status) error {
 	st.Exists = true
 	st.SizeBytes = fileSize(st.IndexPath) + fileSize(st.IndexPath+"-wal")
+
+	for pragma, dst := range map[string]*int64{
+		"page_size":      &st.PageSize,
+		"page_count":     &st.PageCount,
+		"freelist_count": &st.FreePages,
+	} {
+		if err := db.QueryRowContext(ctx, "PRAGMA "+pragma).Scan(dst); err != nil {
+			return fmt.Errorf("read %s: %w", pragma, err)
+		}
+	}
 
 	var name string
 	err := db.QueryRowContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'`).Scan(&name)

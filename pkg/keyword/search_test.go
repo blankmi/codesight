@@ -3,6 +3,7 @@ package keyword
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -570,4 +571,70 @@ func lineNumbers(f FileResult) string {
 		out = append(out, strconv.Itoa(l.Line))
 	}
 	return strings.Join(out, ",")
+}
+
+func TestStatusReportsReusablePagesFromTheDatabaseNotTheWAL(t *testing.T) {
+	testEnv(t)
+	files := map[string]string{}
+	for i := 0; i < 60; i++ {
+		files[fmt.Sprintf("d%02d/f.txt", i)] = strings.Repeat(fmt.Sprintf("reusable%02d filler words for pages\n", i), 200)
+	}
+	root := newRoot(t, files)
+	ix := openIndex(t, root)
+	refresh(t, ix, false)
+
+	st, err := ReadStatus(Options{Root: root})
+	if err != nil {
+		t.Fatalf("ReadStatus: %v", err)
+	}
+	if st.PageSize <= 0 || st.PageCount <= 0 {
+		t.Fatalf("page size/count = %d/%d, want both set", st.PageSize, st.PageCount)
+	}
+	if st.FreePages != 0 {
+		t.Fatalf("a fresh index has %d reusable pages, want 0", st.FreePages)
+	}
+
+	for i := 0; i < 55; i++ {
+		remove(t, root, fmt.Sprintf("d%02d/f.txt", i))
+	}
+	refresh(t, ix, false)
+
+	st, err = ReadStatus(Options{Root: root})
+	if err != nil {
+		t.Fatalf("ReadStatus: %v", err)
+	}
+	if st.FreePages <= 0 || st.FreePages >= st.PageCount {
+		t.Fatalf("after deleting most files: freelist %d of %d pages", st.FreePages, st.PageCount)
+	}
+	if got, want := st.ReusableBytes(), st.FreePages*st.PageSize; got != want {
+		t.Errorf("ReusableBytes = %d, want freelist_count x page_size = %d", got, want)
+	}
+	// The percentage is relative to the pages of the database, which the
+	// printed size (database plus WAL) does not measure.
+	want := float64(st.FreePages) / float64(st.PageCount) * 100
+	if got := st.ReusablePercent(); got != want {
+		t.Errorf("ReusablePercent = %v, want %v", got, want)
+	}
+
+	// Reading status writes nothing: no new files and no change to the index.
+	before, _ := os.ReadDir(filepath.Dir(ix.Path()))
+	if _, err := ReadStatus(Options{Root: root}); err != nil {
+		t.Fatalf("ReadStatus: %v", err)
+	}
+	after, _ := os.ReadDir(filepath.Dir(ix.Path()))
+	if len(before) != len(after) {
+		t.Errorf("ReadStatus changed the index directory: %d -> %d entries", len(before), len(after))
+	}
+}
+
+func TestStatusOfAMissingIndexHasNoPageData(t *testing.T) {
+	testEnv(t)
+	root := newRoot(t, map[string]string{"a.go": "package a\n"})
+	st, err := ReadStatus(Options{Root: root})
+	if err != nil || st.Exists || st.PageCount != 0 || st.ReusablePercent() != 0 {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+	if _, err := os.Stat(st.IndexPath); !os.IsNotExist(err) {
+		t.Fatalf("ReadStatus created the index: %v", err)
+	}
 }
