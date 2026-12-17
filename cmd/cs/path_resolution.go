@@ -17,7 +17,11 @@ func commandTargetPath(cmd *cobra.Command, args []string) (string, error) {
 	}
 
 	switch cmd {
-	case queryCmd, searchCmd, refsCmd, callersCmd, implementsCmd:
+	case searchCmd:
+		// --path only filters search results; the index root must not move
+		// with it.
+		return "", nil
+	case queryCmd, refsCmd, callersCmd, implementsCmd:
 		return cmd.Flags().GetString("path")
 	case listCmd:
 		return cmd.Flags().GetString("file")

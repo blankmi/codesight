@@ -17,7 +17,6 @@ import (
 	"sync"
 	"time"
 
-	pkg "codesight/pkg"
 	configpkg "codesight/pkg/config"
 	"codesight/pkg/embedding"
 	extractpkg "codesight/pkg/extract"
@@ -67,7 +66,7 @@ func isSubcommand(root *cobra.Command, name string) bool {
 
 var rootCmd = &cobra.Command{
 	Use:   "cs",
-	Short: "codesight — semantic code search",
+	Short: "codesight — code search and navigation",
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		if shouldSkipRuntimeConfigLoad(cmd) {
 			runtimeConfig = configpkg.Defaults()
@@ -86,14 +85,14 @@ var rootCmd = &cobra.Command{
 
 var indexCmd = &cobra.Command{
 	Use:   "index [path]",
-	Short: "Index a codebase for semantic search",
+	Short: "Build or refresh the local keyword index (optional warm-up)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  runIndex,
 }
 
 var searchCmd = &cobra.Command{
 	Use:   "search <query>",
-	Short: "Search indexed codebase",
+	Short: "Keyword search over the codebase (local index, refreshed automatically)",
 	Args:  cobra.MinimumNArgs(1),
 	RunE:  runSearch,
 }
@@ -128,14 +127,14 @@ var implementsCmd = &cobra.Command{
 
 var statusCmd = &cobra.Command{
 	Use:   "status [path]",
-	Short: "Show index status for a codebase",
+	Short: "Show the local keyword index of this worktree",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  runStatus,
 }
 
 var clearCmd = &cobra.Command{
 	Use:   "clear [path]",
-	Short: "Remove index for a codebase",
+	Short: "Remove the local keyword index of this worktree",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  runClear,
 }
@@ -170,13 +169,12 @@ type refsProcessTransport struct {
 }
 
 var (
-	flagForce   bool
-	flagBranch  string
-	flagCommit  string
-	flagLimit   int
-	flagExt     string
-	flagPath    string
-	flagVerbose bool
+	flagForce      bool
+	flagLimit      int
+	flagExt        string
+	flagPath       string
+	flagSearchPath string
+	flagVerbose    bool
 
 	flagQueryDepth  int
 	flagQueryBudget string
@@ -208,12 +206,10 @@ func init() {
 	rootCmd.Flags().StringVar(&flagQueryBudget, "budget", "auto", "output size: auto|small|medium|large")
 	rootCmd.Flags().StringVar(&flagQueryMode, "mode", "auto", "override router: auto|symbol|text|ast|path")
 
-	indexCmd.Flags().BoolVar(&flagForce, "force", false, "re-index even if already indexed")
-	indexCmd.Flags().StringVar(&flagBranch, "branch", "", "branch name for metadata")
-	indexCmd.Flags().StringVar(&flagCommit, "commit", "", "commit SHA to record")
+	indexCmd.Flags().BoolVar(&flagForce, "force", false, "hash every file instead of trusting size and modification time")
 
-	searchCmd.Flags().StringVar(&flagPath, "path", ".", "codebase path")
-	searchCmd.Flags().IntVar(&flagLimit, "limit", 10, "max results")
+	searchCmd.Flags().StringVar(&flagSearchPath, "path", "", "only show results under this file or directory")
+	searchCmd.Flags().IntVar(&flagLimit, "limit", 10, "max files")
 	searchCmd.Flags().StringVar(&flagExt, "ext", "", "filter by file extensions (comma-separated, e.g. .go,.ts)")
 
 	extractCmd.Flags().StringP("file", "f", "", "file or directory path")
@@ -467,148 +463,6 @@ func startIndexWarmupInBackground(cfg *configpkg.Config, workspaceRoot string, l
 			logger.Warn("lsp warmup failed", "error", err)
 		}
 	}()
-}
-
-func runIndex(cmd *cobra.Command, args []string) error {
-	cfg := currentConfig()
-
-	path := "."
-	if len(args) > 0 {
-		path = args[0]
-	}
-	if resolved, err := resolveProjectPath(path); err == nil {
-		path = resolved
-	}
-
-	logger := newLogger()
-	startIndexWarmupInBackground(cfg, path, logger)
-
-	commit := strings.TrimSpace(flagCommit)
-	if commit == "" {
-		detectedCommit, err := detectGitCommit(path)
-		if err != nil {
-			logger.Debug("unable to auto-detect git commit; proceeding without commit metadata", "path", path, "error", err)
-		} else {
-			commit = detectedCommit
-			logger.Debug("auto-detected git commit", "commit", commit)
-		}
-	}
-
-	store, err := newStore(cfg)
-	if err != nil {
-		return err
-	}
-
-	if err := runWithTimeout(interactiveNetworkTimeout, "connecting to the vector store", func(ctx context.Context) error {
-		return store.Connect(ctx)
-	}); err != nil {
-		return wrapVectorStoreConnectErrorForConfig(cfg, err)
-	}
-	defer store.Close()
-
-	ctx := context.Background()
-
-	embedder := newEmbedder(cfg)
-
-	// Auto-detect the model's context length and derive chunk limits.
-	var splitterOpts []splitter.Option
-	if oc, ok := embedder.(*embedding.OllamaClient); ok {
-		if err := runWithTimeout(interactiveNetworkTimeout, "detecting model context length", func(ctx context.Context) error {
-			contextTokens, err := oc.DetectContextLength(ctx)
-			if err != nil {
-				return err
-			}
-			logger.Debug("detected model context length", "tokens", contextTokens, "max_input_chars", oc.MaxInputChars())
-			return nil
-		}); err != nil {
-			logger.Warn("unable to detect model context length, using default", "error", err)
-		}
-
-		effectiveMaxInputChars := capMaxInputChars(oc.MaxInputChars(), cfg.Embedding.MaxInputChars)
-		oc.SetMaxInputChars(effectiveMaxInputChars)
-		logger.Debug(
-			"using ollama max input chars",
-			"max_input_chars", effectiveMaxInputChars,
-			"override_max_input_chars", cfg.Embedding.MaxInputChars,
-		)
-		splitterOpts = append(splitterOpts, splitter.WithMaxChunkChars(effectiveMaxInputChars))
-	}
-
-	idx := &pkg.Indexer{
-		Store:    store,
-		Embedder: embedder,
-		Splitter: splitter.NewTreeSitterSplitter(splitterOpts...),
-		Logger:   logger,
-	}
-
-	return idx.Index(ctx, pkg.IndexOptions{
-		Path:           path,
-		CollectionName: cfg.DB.CollectionName,
-		Branch:         flagBranch,
-		CommitSHA:      commit,
-		Force:          flagForce,
-	})
-}
-
-func runSearch(cmd *cobra.Command, args []string) error {
-	cfg := currentConfig()
-
-	query := strings.Join(args, " ")
-	logger := newLogger()
-
-	store, err := newStore(cfg)
-	if err != nil {
-		return err
-	}
-
-	if err := runWithTimeout(interactiveNetworkTimeout, "connecting to the vector store", func(ctx context.Context) error {
-		return store.Connect(ctx)
-	}); err != nil {
-		return wrapVectorStoreConnectErrorForConfig(cfg, err)
-	}
-	defer store.Close()
-
-	var extensions []string
-	if flagExt != "" {
-		for _, ext := range strings.Split(flagExt, ",") {
-			ext = strings.TrimSpace(ext)
-			if ext != "" {
-				if !strings.HasPrefix(ext, ".") {
-					ext = "." + ext
-				}
-				extensions = append(extensions, ext)
-			}
-		}
-	}
-
-	searchPath := flagPath
-	if resolved, err := resolveProjectPath(searchPath); err == nil {
-		searchPath = resolved
-	}
-
-	searcher := &pkg.Searcher{
-		Store:    store,
-		Embedder: newEmbedder(cfg),
-		Logger:   logger,
-	}
-
-	var output *pkg.SearchOutput
-	if err := runWithTimeout(interactiveSearchTimeout, "running search", func(ctx context.Context) error {
-		var err error
-		output, err = searcher.Search(ctx, pkg.SearchOptions{
-			Path:           searchPath,
-			CollectionName: cfg.DB.CollectionName,
-			Query:          query,
-			Limit:          flagLimit,
-			Extensions:     extensions,
-		})
-		return err
-	}); err != nil {
-		return wrapEmbedderConnectErrorForConfig(cfg, err)
-	}
-
-	fmt.Print(pkg.FormatResults(output))
-	return nil
 }
 
 func runExtract(cmd *cobra.Command, args []string) error {
@@ -1074,126 +928,4 @@ func detectRefsLanguage(workspaceRoot string, registry *lsp.Registry) (string, e
 		}
 	}
 	return bestLanguage, nil
-}
-
-func runStatus(cmd *cobra.Command, args []string) error {
-	cfg := currentConfig()
-
-	path := "."
-	if len(args) > 0 {
-		path = args[0]
-	}
-
-	store, err := newStore(cfg)
-	if err != nil {
-		return err
-	}
-
-	if err := runWithTimeout(interactiveNetworkTimeout, "connecting to the vector store", func(ctx context.Context) error {
-		return store.Connect(ctx)
-	}); err != nil {
-		return wrapVectorStoreConnectErrorForConfig(cfg, err)
-	}
-	defer store.Close()
-
-	absPath, err := resolveProjectPath(path)
-	if err != nil {
-		return fmt.Errorf("resolving path: %w", err)
-	}
-
-	collection := pkg.ResolveCollectionName(absPath, cfg.DB.CollectionName)
-	var exists bool
-	if err := runWithTimeout(interactiveNetworkTimeout, "checking index status", func(ctx context.Context) error {
-		var err error
-		exists, err = store.CollectionExists(ctx, collection)
-		return err
-	}); err != nil {
-		return fmt.Errorf("checking collection: %w", err)
-	}
-	if !exists {
-		fmt.Println("Status: not indexed")
-		return nil
-	}
-
-	var meta *vectorstore.IndexMetadata
-	if err := runWithTimeout(interactiveNetworkTimeout, "reading index metadata", func(ctx context.Context) error {
-		var err error
-		meta, err = store.GetMetadata(ctx, collection)
-		return err
-	}); err != nil {
-		return fmt.Errorf("reading metadata: %w", err)
-	}
-
-	if meta == nil {
-		fmt.Println("Status: indexed (no metadata)")
-		return nil
-	}
-
-	currentCommit, err := detectGitCommit(path)
-	if err != nil {
-		currentCommit = ""
-	}
-	matcher, err := csignore.NewMatcher(absPath, nil)
-	if err != nil {
-		return fmt.Errorf("loading ignore rules: %w", err)
-	}
-
-	fmt.Printf("Collection: %s\n", collection)
-	fmt.Printf("Status:     %s\n", pkg.StalenessInfo(meta, currentCommit, matcher.Fingerprint()))
-	fmt.Printf("Branch:     %s\n", meta.Branch)
-	fmt.Printf("Commit:     %s\n", meta.CommitSHA)
-	fmt.Printf("Indexed:    %s\n", meta.IndexedAt.UTC().Format("2006-01-02 15:04:05 UTC"))
-	fmt.Printf("Files:      %d\n", meta.FileCount)
-	fmt.Printf("Chunks:     %d\n", meta.ChunkCount)
-
-	return nil
-}
-
-func runClear(cmd *cobra.Command, args []string) error {
-	cfg := currentConfig()
-
-	path := "."
-	if len(args) > 0 {
-		path = args[0]
-	}
-
-	store, err := newStore(cfg)
-	if err != nil {
-		return err
-	}
-
-	if err := runWithTimeout(interactiveNetworkTimeout, "connecting to the vector store", func(ctx context.Context) error {
-		return store.Connect(ctx)
-	}); err != nil {
-		return wrapVectorStoreConnectErrorForConfig(cfg, err)
-	}
-	defer store.Close()
-
-	absPath, err := resolveProjectPath(path)
-	if err != nil {
-		return fmt.Errorf("resolving path: %w", err)
-	}
-
-	collection := pkg.ResolveCollectionName(absPath, cfg.DB.CollectionName)
-	var exists bool
-	if err := runWithTimeout(interactiveNetworkTimeout, "checking whether an index exists", func(ctx context.Context) error {
-		var err error
-		exists, err = store.CollectionExists(ctx, collection)
-		return err
-	}); err != nil {
-		return fmt.Errorf("checking collection: %w", err)
-	}
-	if !exists {
-		fmt.Println("No index found.")
-		return nil
-	}
-
-	if err := runWithTimeout(interactiveNetworkTimeout, "clearing the index", func(ctx context.Context) error {
-		return store.DropCollection(ctx, collection)
-	}); err != nil {
-		return fmt.Errorf("dropping collection: %w", err)
-	}
-
-	fmt.Printf("Cleared index for %s\n", absPath)
-	return nil
 }

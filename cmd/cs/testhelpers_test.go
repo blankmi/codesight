@@ -85,3 +85,12 @@ func readTestFile(t *testing.T, path string) string {
 	}
 	return string(content)
 }
+
+// skipIfRoot skips tests that rely on file permissions, which do not apply to
+// the superuser.
+func skipIfRoot(t *testing.T) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("permission checks do not apply to root")
+	}
+}
