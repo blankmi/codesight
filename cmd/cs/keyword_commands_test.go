@@ -279,12 +279,35 @@ func TestStatusCommandReportsTheIndexAndOtherIndexesWithOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatalf("runStatus: %v", err)
 	}
-	for _, want := range []string{"indexed", "Files:", "3", "Skipped:", "Size:", "Last refresh:", "Other indexes", orphanCanonical + "  (orphan: worktree no longer exists)"} {
+	var orphanDir string
+	var orphanSize int64
+	otherCanonical, _ := filepath.EvalSymlinks(otherLive)
+	var liveDir string
+	for _, info := range indexDirs(t, os.Getenv("CODESIGHT_STATE_DIR")) {
+		switch info.Root {
+		case orphanCanonical:
+			orphanDir, orphanSize = info.Dir, info.SizeBytes
+		case otherCanonical:
+			liveDir = info.Dir
+		}
+	}
+	for _, want := range []string{
+		"indexed", "Files:", "3", "Skipped:", "Size:",
+		"Reusable pages: 0 B (0.0% of database)",
+		"Last refresh:", "Other indexes",
+		orphanCanonical + "  (orphan: worktree no longer exists)",
+		"index directory: " + orphanDir,
+		"Orphaned: 1 index, " + formatBytes(orphanSize),
+	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
 	}
-	otherCanonical, _ := filepath.EvalSymlinks(otherLive)
+	// Only orphans get a directory line, and no line tells the reader to
+	// delete directories that include live worktrees.
+	if strings.Contains(out, liveDir) || strings.Contains(out, "Delete a directory") {
+		t.Errorf("live index directory shown or ambiguous deletion advice present:\n%s", out)
+	}
 	if !strings.Contains(out, otherCanonical) || strings.Contains(out, otherCanonical+"  (orphan") {
 		t.Errorf("live index not listed as live:\n%s", out)
 	}

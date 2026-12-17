@@ -187,6 +187,7 @@ func runStatus(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(out, "Files:        %d\n", st.Files)
 		fmt.Fprintf(out, "Skipped:      %d (binary or over %s)\n", st.Skipped, formatBytes(keyword.DefaultMaxFileBytes))
 		fmt.Fprintf(out, "Size:         %s\n", formatBytes(st.SizeBytes))
+		fmt.Fprintf(out, "Reusable pages: %s (%.1f%% of database)\n", formatBytes(st.ReusableBytes()), st.ReusablePercent())
 		if !st.LastRefresh.IsZero() {
 			fmt.Fprintf(out, "Last refresh: %s (%s ago)\n",
 				st.LastRefresh.UTC().Format("2006-01-02 15:04:05 UTC"), time.Since(st.LastRefresh).Round(time.Second))
@@ -215,6 +216,7 @@ func printOtherIndexes(out io.Writer, ownIndexPath string) error {
 
 	fmt.Fprintf(out, "\nOther indexes (%d):\n", len(others))
 	orphans := 0
+	var orphanBytes int64
 	for _, info := range others {
 		root := info.Root
 		if root == "" {
@@ -223,12 +225,20 @@ func printOtherIndexes(out io.Writer, ownIndexPath string) error {
 		note := ""
 		if info.Orphan {
 			orphans++
+			orphanBytes += info.SizeBytes
 			note = "  (orphan: worktree no longer exists)"
 		}
 		fmt.Fprintf(out, "  %s%s  %s\n", root, note, formatBytes(info.SizeBytes))
+		if info.Orphan {
+			fmt.Fprintf(out, "    index directory: %s\n", info.Dir)
+		}
 	}
 	if orphans > 0 {
-		fmt.Fprintf(out, "%d orphaned. Delete a directory above to reclaim its space; `cs clear` removes only this worktree's index.\n", orphans)
+		noun := "indexes"
+		if orphans == 1 {
+			noun = "index"
+		}
+		fmt.Fprintf(out, "Orphaned: %d %s, %s\n", orphans, noun, formatBytes(orphanBytes))
 	}
 	return nil
 }

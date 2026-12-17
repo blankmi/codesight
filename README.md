@@ -45,7 +45,7 @@ No server and no embedding model required. `cs search <query>` ranks the files o
 
 Known limit: an edit that keeps the file size and the modification time and introduces new terms is not found by a search for those new terms, because the stale entry is never a candidate. It is caught when a search selects that file for another term. `cs index --force` hashes every file and recovers from it.
 
-`cs index` is an optional warm-up that builds or refreshes the index and prints what it did. `cs status` reports the index file, file count, size, and last refresh, and lists the indexes of other worktrees under the state directory, marking those whose worktree no longer exists. `cs clear` deletes the index of this worktree only.
+`cs index` is an optional warm-up that builds or refreshes the index and prints what it did. `cs status` reports the index file, file count, size, last refresh, and the pages SQLite keeps for reuse (`Reusable pages`, as a share of the database's own page count; it does not promise that the file would shrink). It also lists the indexes of other worktrees under the state directory, marking those whose worktree no longer exists, with the index directory and a total for the orphans. `cs clear` deletes the index of this worktree only.
 
 ### Symbol extraction (`cs extract`)
 
@@ -361,7 +361,7 @@ Without a mounted state directory, the commands are still correct; they just sta
 - Freshness is defined by file content alone; no commit or branch is stored, so branch switches, other worktrees, and uncommitted edits need no special handling
 - Every search reconciles the index with the working tree first; there is no time-based cache
 - A change of the index format or tokenizer version rebuilds the index on the next search
-- `cs status` reports the index and lists other indexes under the state directory, flagging orphans whose worktree no longer exists; remove an orphan by deleting its directory
+- `cs status` reports the index and lists other indexes under the state directory, flagging orphans whose worktree no longer exists and printing each orphan's index directory; removing an orphan is manual
 
 ## Architecture
 
