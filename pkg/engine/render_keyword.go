@@ -85,7 +85,8 @@ func writeKeywordGroups(b *strings.Builder, refs []SymReference, verbose bool) {
 
 		for _, ref := range lines {
 			fmt.Fprintf(b, "  :%d  %s", ref.Line, strings.TrimSpace(ref.Snippet))
-			if label := symbolLabel(ref); label != "" && label != headerSymbol {
+			// A line that is the declaration of its symbol already names it.
+			if label := symbolLabel(ref); label != "" && label != headerSymbol && ref.Line != ref.SymbolStart {
 				fmt.Fprintf(b, "  [in %s]", label)
 			}
 			b.WriteByte('\n')

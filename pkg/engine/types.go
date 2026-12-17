@@ -69,9 +69,10 @@ type SymReference struct {
 	// Keyword results only: the enclosing symbol of the matched line, and a
 	// file that matched on its path or identifiers with no matching line
 	// (Line is 0 and Snippet empty).
-	Symbol     string
-	SymbolKind string
-	PathOnly   bool
+	Symbol      string
+	SymbolKind  string
+	SymbolStart int // first line of Symbol's declaration
+	PathOnly    bool
 }
 
 // SymCaller is a scored incoming caller.

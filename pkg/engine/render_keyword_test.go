@@ -13,7 +13,7 @@ func keywordRefs() []SymReference {
 	return []SymReference{
 		{File: "svc/server.go", Line: 6, Snippet: "needle := 1", Symbol: "Handle", SymbolKind: "method", Score: 4.2},
 		{File: "svc/server.go", Line: 7, Snippet: "_ = needle", Symbol: "Handle", SymbolKind: "method", Score: 4.2},
-		{File: "svc/server.go", Line: 13, Snippet: "// another needle here", Symbol: "Later", SymbolKind: "function", Score: 4.2},
+		{File: "svc/server.go", Line: 13, Snippet: "// another needle here", Symbol: "Later", SymbolKind: "function", SymbolStart: 12, Score: 4.2},
 		{File: "docs/needle_guide.md", PathOnly: true, Score: 3.1},
 	}
 }
@@ -151,5 +151,21 @@ func TestRenderKeywordMatchesStandsAloneForCSSearch(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestKeywordLineThatIsTheDeclarationOfItsSymbolHasNoSuffix(t *testing.T) {
+	refs := []SymReference{
+		{File: "svc/server.go", Line: 6, Snippet: "needle := 1", Symbol: "Handle", SymbolKind: "method", SymbolStart: 5},
+		{File: "svc/server.go", Line: 12, Snippet: "func Later(needle int) {", Symbol: "Later", SymbolKind: "function", SymbolStart: 12},
+		{File: "svc/server.go", Line: 13, Snippet: "return needle", Symbol: "Later", SymbolKind: "function", SymbolStart: 12},
+	}
+	out := RenderKeywordMatches("needle", refs, false)
+
+	if !strings.Contains(out, "  :12  func Later(needle int) {\n") {
+		t.Errorf("the declaration line should carry no suffix:\n%s", out)
+	}
+	if !strings.Contains(out, "  :13  return needle  [in Later (function)]\n") {
+		t.Errorf("a line inside the symbol should still name it:\n%s", out)
 	}
 }
