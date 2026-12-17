@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 )
 
@@ -52,17 +53,35 @@ func Clear(opts Options) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	removed := false
-	names := []string{dbFileName, dbFileName + "-wal", dbFileName + "-shm", rootMarker}
-	// Temporary marker files are left behind only by a process that died
-	// between writing and renaming them.
-	if stale, err := filepath.Glob(filepath.Join(loc.dir, rootMarker+".tmp-*")); err == nil {
-		for _, path := range stale {
-			names = append(names, filepath.Base(path))
-		}
+	removed, err := removeIndexFiles(loc.dir)
+	if err != nil {
+		return removed, err
 	}
-	for _, name := range names {
-		err := os.Remove(filepath.Join(loc.dir, name))
+	if err := os.Remove(loc.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return removed, fmt.Errorf("remove index directory: %w", err)
+	}
+	return removed, nil
+}
+
+// removeIndexFiles deletes the cache files of the index in dir: the database,
+// its write-ahead log and shared-memory file, the root marker and the
+// temporary marker files that only a process that died between writing and
+// renaming leaves behind. Anything else in dir stays. It reports whether a file
+// was removed; a missing dir is not an error.
+func removeIndexFiles(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read index directory: %w", err)
+	}
+	removed := false
+	for _, entry := range entries {
+		if entry.IsDir() || !isIndexFileName(entry.Name()) {
+			continue
+		}
+		err := os.Remove(filepath.Join(dir, entry.Name()))
 		switch {
 		case err == nil:
 			removed = true
@@ -71,10 +90,17 @@ func Clear(opts Options) (bool, error) {
 			return removed, fmt.Errorf("remove index file: %w", err)
 		}
 	}
-	if err := os.Remove(loc.dir); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return removed, fmt.Errorf("remove index directory: %w", err)
-	}
 	return removed, nil
+}
+
+// isIndexFileName reports whether name is a file the index itself creates in
+// its directory.
+func isIndexFileName(name string) bool {
+	switch name {
+	case dbFileName, dbFileName + "-wal", dbFileName + "-shm", rootMarker:
+		return true
+	}
+	return strings.HasPrefix(name, rootMarker+".tmp-")
 }
 
 // IndexInfo describes one index directory under the state directory.
