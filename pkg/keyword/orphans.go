@@ -23,7 +23,9 @@ type OrphanOptions struct {
 	StateDir string
 	// LockTimeout bounds the wait for the write lock of each index (default 5s).
 	LockTimeout time.Duration
-	// DryRun reports what would be removed and deletes nothing.
+	// DryRun lists the candidates and deletes nothing. It never opens the
+	// database, so it cannot tell which indexes are busy or unreadable; the
+	// real run skips those.
 	DryRun bool
 
 	// afterScan runs once the orphans have been listed, before the first
@@ -53,8 +55,8 @@ type OrphanSkip struct {
 	Reason string
 }
 
-// OrphanReport is the outcome of ClearOrphans. With DryRun, Orphans lists what
-// would have been removed.
+// OrphanReport is the outcome of ClearOrphans. With DryRun, Orphans lists the
+// candidates for removal; the lock and database checks happen only at removal.
 type OrphanReport struct {
 	Orphans []OrphanIndex
 	Skipped []OrphanSkip
@@ -82,6 +84,8 @@ type orphanCandidate struct {
 //     hash is the directory name (the writer hashes the canonical root and
 //     stores that same string, so no canonicalization of a missing path is
 //     needed);
+//   - the index directory, the root marker, and the database files must be
+//     real directories and regular files, never symlinks;
 //   - the root must be missing according to Lstat (ENOENT); any other error
 //     leaves the index alone;
 //   - the absence is checked again with the write lock of the index held, the
@@ -112,10 +116,15 @@ func ClearOrphans(opts OrphanOptions) (OrphanReport, error) {
 		candidates []orphanCandidate
 	)
 	for _, entry := range entries {
+		dir := filepath.Join(base, entry.Name())
+		if entry.Type()&fs.ModeSymlink != 0 {
+			// Whatever it points to is not an index directory of this tool.
+			report.Skipped = append(report.Skipped, OrphanSkip{Dir: dir, Reason: "index directory is a symlink"})
+			continue
+		}
 		if !entry.IsDir() {
 			continue
 		}
-		dir := filepath.Join(base, entry.Name())
 		root, reason := readVerifiedRoot(dir, entry.Name())
 		if reason != "" {
 			report.Skipped = append(report.Skipped, OrphanSkip{Dir: dir, Root: root, Reason: reason})
@@ -126,6 +135,10 @@ func ClearOrphans(opts OrphanOptions) (OrphanReport, error) {
 		case err != nil:
 			report.Skipped = append(report.Skipped, OrphanSkip{Dir: dir, Root: root, Reason: cannotCheckReason(err)})
 		case missing:
+			if reason := layoutProblem(dir); reason != "" {
+				report.Skipped = append(report.Skipped, OrphanSkip{Dir: dir, Root: root, Reason: reason})
+				continue
+			}
 			dbPath := filepath.Join(dir, dbFileName)
 			candidates = append(candidates, orphanCandidate{
 				dir: dir, root: root, size: fileSize(dbPath) + fileSize(dbPath+"-wal"),
@@ -157,11 +170,18 @@ func ClearOrphans(opts OrphanOptions) (OrphanReport, error) {
 // proves that dir belongs to it. Otherwise it returns a reason to skip dir;
 // the root is then returned only if the marker was readable.
 func readVerifiedRoot(dir, name string) (root, reason string) {
-	data, err := os.ReadFile(filepath.Join(dir, rootMarker))
+	markerPath := filepath.Join(dir, rootMarker)
+	info, err := os.Lstat(markerPath)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return "", "no root marker"
 	case err != nil:
+		return "", fmt.Sprintf("unreadable root marker: %v", err)
+	case !info.Mode().IsRegular():
+		return "", "root marker is not a regular file"
+	}
+	data, err := os.ReadFile(markerPath)
+	if err != nil {
 		return "", fmt.Sprintf("unreadable root marker: %v", err)
 	}
 	root = string(data)
@@ -190,6 +210,35 @@ func rootIsMissing(root string) (bool, error) {
 	return false, err
 }
 
+// layoutProblem returns a reason to leave dir alone when it, or one of the
+// database files in it, is not what the index writer creates: the directory
+// must be a real directory, and the database, its write-ahead log and its
+// shared-memory file must be regular files when they exist. A symlink could
+// lead to a database that belongs to something else, which must be neither
+// opened nor removed.
+func layoutProblem(dir string) string {
+	info, err := os.Lstat(dir)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("cannot stat the index directory: %v", err)
+	case info.Mode()&fs.ModeSymlink != 0:
+		return "index directory is a symlink"
+	case !info.IsDir():
+		return "index directory is not a directory"
+	}
+	for _, name := range []string{dbFileName, dbFileName + "-wal", dbFileName + "-shm"} {
+		info, err := os.Lstat(filepath.Join(dir, name))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+		case err != nil:
+			return fmt.Sprintf("cannot stat %s: %v", name, err)
+		case !info.Mode().IsRegular():
+			return name + " is not a regular file"
+		}
+	}
+	return ""
+}
+
 func cannotCheckReason(err error) string {
 	return fmt.Sprintf("cannot check whether the worktree exists: %v", err)
 }
@@ -211,6 +260,9 @@ func stillMissing(c orphanCandidate) string {
 func removeOrphan(c orphanCandidate, opts OrphanOptions, timeout time.Duration) (OrphanIndex, string) {
 	orphan := OrphanIndex{Dir: c.dir, Root: c.root, SizeBytes: c.size}
 	if reason := stillMissing(c); reason != "" {
+		return orphan, reason
+	}
+	if reason := layoutProblem(c.dir); reason != "" {
 		return orphan, reason
 	}
 	if opts.DryRun {

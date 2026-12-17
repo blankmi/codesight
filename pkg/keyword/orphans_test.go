@@ -454,3 +454,203 @@ func TestClearRemovesTheStaleTemporaryMarker(t *testing.T) {
 		t.Error("index directory still exists")
 	}
 }
+
+// makeUnrelatedDB creates a SQLite database in rollback-journal (DELETE) mode
+// that does not belong to any index.
+func makeUnrelatedDB(t *testing.T, path string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(DELETE)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE t(x)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if mode := journalMode(t, path); mode != "delete" {
+		t.Fatalf("setup: journal mode = %s", mode)
+	}
+}
+
+// journalMode reads the journal mode recorded in the database header (the
+// file format version bytes: 1 is rollback journal, 2 is WAL) without opening it.
+func journalMode(t *testing.T, path string) string {
+	t.Helper()
+	header := make([]byte, 20)
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Read(header); err != nil {
+		t.Fatal(err)
+	}
+	if header[18] == 2 {
+		return "wal"
+	}
+	return "delete"
+}
+
+func isSymlink(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode()&os.ModeSymlink != 0
+}
+
+func TestClearOrphansSkipsSymlinkedIndexEntriesAndTouchesNothing(t *testing.T) {
+	cases := []struct {
+		name   string
+		reason string
+		// setup returns the index directory (as listed) and the symlink target.
+		setup func(t *testing.T, stateDir, root string) (dir, link, target string)
+	}{
+		{"index.db", "index.db is not a regular file", func(t *testing.T, stateDir, root string) (string, string, string) {
+			dir := makeIndexDir(t, stateDir, rootHash(root), &root)
+			target := filepath.Join(t.TempDir(), "unrelated.db")
+			makeUnrelatedDB(t, target)
+			link := filepath.Join(dir, dbFileName)
+			replaceWithSymlink(t, link, target)
+			return dir, link, target
+		}},
+		{"index.db-wal", "index.db-wal is not a regular file", func(t *testing.T, stateDir, root string) (string, string, string) {
+			dir := makeIndexDir(t, stateDir, rootHash(root), &root)
+			target := filepath.Join(t.TempDir(), "unrelated-wal")
+			if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(dir, dbFileName+"-wal")
+			replaceWithSymlink(t, link, target)
+			return dir, link, target
+		}},
+		{"index.db-shm", "index.db-shm is not a regular file", func(t *testing.T, stateDir, root string) (string, string, string) {
+			dir := makeIndexDir(t, stateDir, rootHash(root), &root)
+			target := filepath.Join(t.TempDir(), "unrelated-shm")
+			if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(dir, dbFileName+"-shm")
+			replaceWithSymlink(t, link, target)
+			return dir, link, target
+		}},
+		{"root marker", "root marker is not a regular file", func(t *testing.T, stateDir, root string) (string, string, string) {
+			dir := makeIndexDir(t, stateDir, rootHash(root), &root)
+			target := filepath.Join(t.TempDir(), "marker-copy")
+			if err := os.WriteFile(target, []byte(root), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(dir, rootMarker)
+			replaceWithSymlink(t, link, target)
+			return dir, link, target
+		}},
+		{"index directory", "index directory is a symlink", func(t *testing.T, stateDir, root string) (string, string, string) {
+			// The real directory lives elsewhere and holds an unrelated
+			// database next to a valid marker.
+			realDir := filepath.Join(t.TempDir(), "real")
+			if err := os.Mkdir(realDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(realDir, rootMarker), []byte(root), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			target := filepath.Join(realDir, dbFileName)
+			makeUnrelatedDB(t, target)
+			base := filepath.Join(stateDir, indexSubdir)
+			if err := os.MkdirAll(base, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			link := filepath.Join(base, rootHash(root))
+			if err := os.Symlink(realDir, link); err != nil {
+				t.Fatal(err)
+			}
+			return link, link, target
+		}},
+	}
+
+	for _, tc := range cases {
+		for _, dry := range []bool{false, true} {
+			name := tc.name + "/real"
+			if dry {
+				name = tc.name + "/dry-run"
+			}
+			t.Run(name, func(t *testing.T) {
+				stateDir := testEnv(t)
+				root := filepath.Join(t.TempDir(), "gone")
+				dir, link, target := tc.setup(t, stateDir, root)
+				var targetBefore []byte
+				if _, err := os.Stat(target); err == nil {
+					targetBefore, _ = os.ReadFile(target)
+				}
+
+				report, err := ClearOrphans(OrphanOptions{DryRun: dry})
+				if err != nil {
+					t.Fatalf("ClearOrphans: %v", err)
+				}
+				if len(report.Orphans) != 0 {
+					t.Errorf("orphans = %+v", report.Orphans)
+				}
+				s, ok := skippedFor(report, dir)
+				if !ok || !strings.Contains(s.Reason, tc.reason) {
+					t.Errorf("skipped = %+v, want %s with %q", report.Skipped, dir, tc.reason)
+				}
+				if !isSymlink(link) {
+					t.Errorf("the symlink %s is gone", link)
+				}
+				got, err := os.ReadFile(target)
+				if err != nil {
+					t.Fatalf("the symlink target is gone: %v", err)
+				}
+				if string(got) != string(targetBefore) {
+					t.Error("the symlink target was modified")
+				}
+				if filepath.Base(target) == "unrelated.db" || filepath.Base(target) == dbFileName {
+					if mode := journalMode(t, target); mode != "delete" {
+						t.Errorf("journal mode of the unrelated database = %s, want delete", mode)
+					}
+				}
+			})
+		}
+	}
+}
+
+func replaceWithSymlink(t *testing.T, link, target string) {
+	t.Helper()
+	if err := os.Remove(link); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestClearOrphansDryRunNeverOpensTheDatabase(t *testing.T) {
+	stateDir := testEnv(t)
+	root := filepath.Join(t.TempDir(), "gone")
+	dir := makeIndexDir(t, stateDir, rootHash(root), &root) // index.db holds no database
+	db := filepath.Join(dir, dbFileName)
+	before, _ := os.ReadFile(db)
+
+	// The preview lists the candidate: it cannot know that the database is unusable.
+	report, err := ClearOrphans(OrphanOptions{DryRun: true})
+	if err != nil || len(report.Orphans) != 1 {
+		t.Fatalf("dry run = %+v, %v", report, err)
+	}
+	after, _ := os.ReadFile(db)
+	if string(after) != string(before) {
+		t.Error("the dry run changed the database file")
+	}
+	for _, name := range []string{dbFileName + "-wal", dbFileName + "-shm"} {
+		if exists(filepath.Join(dir, name)) {
+			t.Errorf("the dry run created %s", name)
+		}
+	}
+
+	// The real run refuses it.
+	report, err = ClearOrphans(OrphanOptions{})
+	if err != nil || len(report.Orphans) != 0 {
+		t.Fatalf("real run = %+v, %v", report, err)
+	}
+	if s, ok := skippedFor(report, dir); !ok || !strings.Contains(s.Reason, "cannot lock the index") {
+		t.Errorf("skipped = %+v", report.Skipped)
+	}
+}
