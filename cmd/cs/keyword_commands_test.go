@@ -298,6 +298,7 @@ func TestStatusCommandReportsTheIndexAndOtherIndexesWithOrphans(t *testing.T) {
 		orphanCanonical + "  (orphan: worktree no longer exists)",
 		"index directory: " + orphanDir,
 		"Orphaned: 1 index, " + formatBytes(orphanSize),
+		"cs clear --orphans` (add --dry-run to preview)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)

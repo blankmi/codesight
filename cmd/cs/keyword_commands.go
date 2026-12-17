@@ -239,11 +239,18 @@ func printOtherIndexes(out io.Writer, ownIndexPath string) error {
 			noun = "index"
 		}
 		fmt.Fprintf(out, "Orphaned: %d %s, %s\n", orphans, noun, formatBytes(orphanBytes))
+		fmt.Fprintln(out, "Remove them with `cs clear --orphans` (add --dry-run to preview).")
 	}
 	return nil
 }
 
 func runClear(cmd *cobra.Command, args []string) error {
+	if flagOrphans {
+		return runClearOrphans(cmd, args)
+	}
+	if flagDryRun {
+		return errors.New("--dry-run can only be used with --orphans")
+	}
 	out := cmd.OutOrStdout()
 	opts := keyword.Options{Root: keywordRoot()}
 

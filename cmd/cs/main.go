@@ -134,9 +134,18 @@ var statusCmd = &cobra.Command{
 
 var clearCmd = &cobra.Command{
 	Use:   "clear [path]",
-	Short: "Remove the local keyword index of this worktree",
-	Args:  cobra.MaximumNArgs(1),
-	RunE:  runClear,
+	Short: "Remove the local keyword index of this worktree, or with --orphans those of deleted worktrees",
+	Long: `Remove the local keyword index of this worktree. It never touches the indexes
+of other worktrees.
+
+With --orphans, remove instead the indexes of worktrees that no longer exist
+(the ones "cs status" marks as orphans) and nothing else: the index of this
+worktree is not cleared in the same call, and no path argument is accepted.
+Use --dry-run to list what would be removed without deleting anything.
+An index is removed only when its root marker is verified and its worktree is
+certainly missing; any other index directory is skipped and reported.`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: runClear,
 }
 
 type refsCommandOptions struct {
