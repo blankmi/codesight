@@ -2,6 +2,23 @@
 
 Unified code intelligence CLI for large codebases. `cs` provides a single-call retrieval front door (`cs <query>`) that routes, ranks, and budgets code intelligence from symbol extraction, references, callers, and implementations — replacing multi-step agent retrieval. It also includes keyword search over a local index (`search`, with `index`, `status`, `clear` to manage it), surgical symbol extraction (`extract`), LSP-powered syntax checks (`check`), LSP-powered navigation (`refs`, `callers`, `implements`), project configuration (`init`, `config`), and LSP daemon lifecycle tooling (`lsp`).
 
+## Project status: no longer developed
+
+Development stopped in December 2026. The code is kept as a reference; the commands work as documented below, with the limits listed here.
+
+A final evaluation on a 5,700-file Java codebase and on this repository found no advantage over `rg` plus file reads that would justify further work:
+
+- **Keyword search (`cs search`)** needs no service and refreshes its index on every search. On held-out queries the expected file was in the top 5 for 9 of 11 Go queries, but only for 7 of 21 Java queries.
+- **Embeddings did not close the gap.** Adding `bge-m3` vectors with rank fusion changed the Java top-5 result by +3/−2 queries and the Go result by +1/−1, at 12 minutes of indexing for the Java codebase. Milvus and Ollama support was removed for that reason, and because a central index was stale after every branch switch.
+- **LSP navigation is correct only in the simple cases.** `cs implements` and `cs callers` on uniquely named methods were correct, including `--depth 2`, method references and lambdas. For those names `rg` finds the same sites.
+- **Results go stale after edits.** `cs` does not notify the language server of file changes (`didChange`, `didChangeWatchedFiles`), so a new caller is not found, and in Go a removed one is still reported, until `cs lsp restart`.
+- **Ambiguous names cannot be selected.** Overloads, interface methods and same-named methods in one directory or package stay ambiguous; `--path` on `callers` cannot narrow to one definition, and in one case answered for a different definition without a warning. Constructors cannot be queried with `cs callers`.
+- **Fallback messages mislead.** With a running language server, the text fallback for Lombok accessors still suggests installing one. References from non-code files such as `.xhtml` templates are found only by text search.
+- **Cost in practice.** On six "what would I have to touch if this changed?" tasks, `rg` reached the same answers with fewer lines read on all six and fewer commands on four. The tasks used names declared in several classes, the case that hits the limit above; it is a small sample.
+- **Adoption.** A separate CLI helps only when every agent is instructed to use it and follows that instruction, which is a standing cost that built-in search does not have.
+
+The benchmark below predates this evaluation and measured the earlier embedding-based search.
+
 > **Benchmark results (Opus 4.6, 250K LOC Java codebase, 24 agent invocations; measured with the earlier embedding-based `cs search`, before the local keyword index):**
 > - Conceptual queries ("how does auth work?"): **51% faster, 25% cheaper, 69% fewer tool calls** vs no instructions
 > - `cs search` + `cs extract` replaced blind 56-call agent exploration with targeted 17-call workflows
